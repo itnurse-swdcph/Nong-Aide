@@ -247,6 +247,7 @@ const STATUS_LABELS = {
   awaiting_afternoon: 'รอจ่ายรอบบ่าย',
   awaiting_next_day: 'รอจ่ายวันถัดไป',
   awaiting_scheduled: 'รอจ่ายตามกำหนด',
+  awaiting_ward_response: 'รอหน่วยงานตอบกลับ',
   issued_waiting_receipt: 'จ่ายครบแล้ว รอหน่วยงานรับของ',
   completed: 'เสร็จสิ้น',
   cancelled: 'ยกเลิก'
@@ -427,12 +428,12 @@ async function loadUserWorkspace() {
 
 function renderUserDashboard() {
   const orderedRequests = userRequests.slice().sort((a, b) => requestSortValue(b) - requestSortValue(a));
-  const open = orderedRequests.filter(r => ['submitted', 'received', 'processing', 'awaiting_afternoon'].includes(r.status)).length;
+  const open = orderedRequests.filter(r => ['submitted', 'received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled', 'awaiting_ward_response'].includes(r.status)).length;
   const awaitReceipt = orderedRequests.filter(r => r.status === 'issued_waiting_receipt' || Number(r.totalReadyReceipt || 0) > 0);
   document.getElementById('userOpenMetric').textContent = open;
   document.getElementById('userAwaitMetric').textContent = awaitReceipt.length;
   document.getElementById('dashSubmitted').textContent = orderedRequests.filter(r => r.status === 'submitted').length;
-  document.getElementById('dashProcessing').textContent = orderedRequests.filter(r => ['received', 'processing', 'awaiting_afternoon'].includes(r.status)).length;
+  document.getElementById('dashProcessing').textContent = orderedRequests.filter(r => ['received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled', 'awaiting_ward_response'].includes(r.status)).length;
   document.getElementById('dashWaitingReceipt').textContent = awaitReceipt.length;
   document.getElementById('dashCompleted').textContent = orderedRequests.filter(r => r.status === 'completed').length;
 
@@ -441,7 +442,7 @@ function renderUserDashboard() {
     ? awaitReceipt.map(rowHtmlUser).join('')
     : `<tr class="empty-row"><td colspan="8">ไม่มีรายการรอลงรับของ</td></tr>`;
 
-  const processing = orderedRequests.filter(r => ['submitted', 'received', 'processing', 'awaiting_afternoon'].includes(r.status));
+  const processing = orderedRequests.filter(r => ['submitted', 'received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled', 'awaiting_ward_response'].includes(r.status));
   const processingBody = document.getElementById('userDashProcessingBody');
   if (processingBody) {
     processingBody.innerHTML = processing.length
@@ -458,6 +459,9 @@ function renderUserDashboard() {
 
 function rowHtmlUser(r) {
   let actionBtn = `<button class="table-btn secondary" onclick="viewRequest('${r.requestId}')"><i class="fas fa-eye"></i> ดู</button>`;
+  if (Number(r.totalAwaitingWardResponse || 0) > 0) {
+    actionBtn += `<button class="table-btn primary" onclick="viewRequest('${r.requestId}')"><i class="fas fa-reply"></i> ตอบกลับรายการไม่มีของ (${r.totalAwaitingWardResponse})</button>`;
+  }
   if (Number(r.totalReadyReceipt || 0) > 0) {
     actionBtn += `<button class="table-btn primary" onclick="openReceiveModal('${r.requestId}')"><i class="fas fa-hand-holding"></i> รับของ/ลงชื่อ (${r.totalReadyReceipt})</button>`;
   }
@@ -686,17 +690,40 @@ async function submitRequest(event) {
 async function viewRequest(requestId) {
   const detail = await callApi('getRequestDetail', { requestId });
   const rowsHtml = detail.lines.map(l => `
-    <tr><td>${escapeHtml(l.itemName)}<div style="font-size:.75rem;color:var(--muted)">${({pending:'รอดำเนินการ',processing:'กำลังเตรียมจ่าย',awaiting_afternoon:'รอจ่ายรอบบ่าย',awaiting_next_day:'รอจ่ายวันถัดไป',awaiting_scheduled:'รอจ่ายตามกำหนด',issued_waiting_receipt:'รอหน่วยงานรับของ',completed:'รับของแล้ว',cancelled:'ยกเลิก'})[l.lineStatus] || ''}${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(l.lineStatus) && l.scheduledIssueDate ? ' • กำหนดจ่าย '+displayScheduleDate(l.scheduledIssueDate) : ''}</div></td><td>${l.carriedQty || 0}</td><td>${l.exchangedQty}</td>
+    <tr><td>${escapeHtml(l.itemName)}<div style="font-size:.75rem;color:var(--muted)">${({pending:'รอดำเนินการ',processing:'กำลังเตรียมจ่าย',awaiting_afternoon:'รอจ่ายรอบบ่าย',awaiting_next_day:'รอจ่ายวันถัดไป',awaiting_scheduled:'รอจ่ายตามกำหนด',awaiting_ward_response:'รอหน่วยงานตอบกลับ',issued_waiting_receipt:'รอหน่วยงานรับของ',completed:'รับของแล้ว',cancelled:'ยกเลิก'})[l.lineStatus] || ''}${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(l.lineStatus) && l.scheduledIssueDate ? ' • กำหนดจ่าย '+displayScheduleDate(l.scheduledIssueDate) : ''}</div></td><td>${l.carriedQty || 0}</td><td>${l.exchangedQty}</td>
     <td>${l.requestedQty}</td><td>${l.countedQty || '-'}</td><td>${l.issuedQty || '-'}</td>
-    <td>${l.outstandingQty || '-'}</td><td>${escapeHtml(l.adminNote || l.wardNote || '')}${l.cancelReason ? '<div><b>เหตุผลยกเลิก:</b> '+escapeHtml(l.cancelReason)+'</div>' : ''}</td></tr>`).join('');
+    <td>${l.outstandingQty || '-'}</td><td>${escapeHtml(l.adminNote || l.wardNote || '')}${l.cancelReason ? '<div><b>เหตุผลยกเลิก:</b> '+escapeHtml(l.cancelReason)+'</div>' : ''}${currentRole === 'user' && l.lineStatus === 'awaiting_ward_response' ? `<div style="margin-top:6px"><button class="table-btn primary" onclick="respondUnavailableLineUI('${requestId}',${l.lineNo},'${escapeHtml(l.itemName)}')">เลือก: รอรับภายหลัง / ยกเลิก</button></div>` : ''}</td></tr>`).join('');
 openModal(`ใบเบิก ${detail.header.requestNo}`, `${detail.header.ward} • วันที่ใบเบิก ${fmtDate(detail.header.requestDate)} • ทำรายการ ${fmtDateTime(detail.header.submittedAt)} • เวร${detail.header.shift}`, `
     <p style="margin-bottom:12px;">สถานะ: ${statusTag(detail.header.status)}</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>รายการ</th><th>ยกมา</th><th>ส่งแลก</th><th>ขอเบิก</th><th>นับได้</th><th>จ่าย</th><th>คงค้าง</th><th>หมายเหตุ</th></tr></thead>
+      <thead><tr><th>รายการ</th><th>ยกมา</th><th>ส่งแลก</th><th>ขอเบิก</th><th>นับได้</th><th>จ่าย</th><th>คงค้าง</th><th>หมายเหตุ / การตอบกลับ</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table></div>
     ${detail.scheduleHistory?.length ? `<h4 style="margin:16px 0 8px;">ประวัติการกำหนด/เปลี่ยนวันจ่าย</h4><div class="table-wrap"><table><thead><tr><th>วันเวลา</th><th>รายการที่</th><th>กำหนดเดิม</th><th>กำหนดใหม่</th><th>ผู้เปลี่ยน</th><th>หมายเหตุ</th></tr></thead><tbody>${detail.scheduleHistory.map(x => `<tr><td>${fmtDateTime(x.createdAt)}</td><td>${x.lineNo}</td><td>${escapeHtml(x.fromScheduleType || '-')} ${x.fromScheduledDate ? ' • '+fmtDate(x.fromScheduledDate) : ''}</td><td>${escapeHtml(x.toScheduleType || '-')} ${x.toScheduledDate ? ' • '+fmtDate(x.toScheduledDate) : ''}</td><td>${escapeHtml(x.changedBy || '-')}</td><td>${escapeHtml(x.note || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
   `);
+}
+
+async function respondUnavailableLineUI(requestId, lineNo, itemName) {
+  const choice = await Swal.fire({
+    title: 'รายการไม่มีในคลัง',
+    text: itemName + ' — กรุณาเลือกว่าจะรอรับภายหลังหรือยกเลิกรายการ',
+    icon: 'question', showDenyButton: true, showCancelButton: true,
+    confirmButtonText: 'รอรับภายหลัง', denyButtonText: 'ยกเลิกรายการ', cancelButtonText: 'ปิด',
+    confirmButtonColor: '#2563a6', denyButtonColor: '#c44f4f'
+  });
+  if (choice.isDismissed) return;
+  let reason = '';
+  if (choice.isDenied) {
+    const result = await Swal.fire({ title: 'ยืนยันยกเลิกรายการ', input: 'textarea', inputLabel: 'เหตุผล (ถ้ามี)', inputPlaceholder: 'ระบุเหตุผล...', showCancelButton: true, confirmButtonText: 'ยืนยันยกเลิก', cancelButtonText: 'กลับ', confirmButtonColor: '#c44f4f' });
+    if (!result.isConfirmed) return;
+    reason = String(result.value || '').trim();
+  }
+  try {
+    const result = await callApi('respondUnavailableLine', { requestId, lineNo, decision: choice.isConfirmed ? 'wait' : 'cancel', reason, actorName: currentWard || 'หน่วยงาน' });
+    toast('success', choice.isConfirmed ? 'บันทึกแล้ว รอรับภายหลังและส่งกลับเข้าคิวจ่ายกลาง' : 'ยกเลิกรายการแล้ว');
+    await loadUserWorkspace();
+    if (result.requestId) viewRequest(requestId);
+  } catch (err) { Swal.fire('ดำเนินการไม่สำเร็จ', err.message, 'error'); }
 }
 
 function openReceiveModal(requestId) {
@@ -781,7 +808,7 @@ async function loadAdminWorkspace() {
 
 function renderAdminAll() {
   const queue = adminRequests.filter(r => r.status === 'submitted');
-  const processing = adminRequests.filter(r => ['received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled'].includes(r.status)).sort((a,b) => String(a.nextScheduledIssueDate || '9999-99-99').localeCompare(String(b.nextScheduledIssueDate || '9999-99-99')));
+  const processing = adminRequests.filter(r => ['received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled', 'awaiting_ward_response'].includes(r.status)).sort((a,b) => String(a.nextScheduledIssueDate || '9999-99-99').localeCompare(String(b.nextScheduledIssueDate || '9999-99-99')));
   const waiting = adminRequests.filter(r => Number(r.totalReadyReceipt || 0) > 0);
 
   document.getElementById('adminQueueMetric').textContent = queue.length;
@@ -796,7 +823,7 @@ function renderAdminAll() {
 
   document.getElementById('adminProcessingBody').innerHTML = processing.length ? processing.map(r => `
 <tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
-    <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}${(r.totalAwaitingAfternoon || r.totalAwaitingNextDay || r.totalAwaitingScheduled) ? `<div style="font-size:.72rem;color:var(--muted);margin-top:4px;">ค้างจ่าย ${(r.totalAwaitingAfternoon||0)+(r.totalAwaitingNextDay||0)+(r.totalAwaitingScheduled||0)} รายการ${r.nextScheduledIssueDate ? ' • กำหนด '+fmtDate(r.nextScheduledIssueDate) : ''}${r.overdueScheduledCount ? ' • เกินกำหนด '+r.overdueScheduledCount : ''}</div>` : ''}</td><td>${r.totalRequested}</td>
+    <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}${(r.totalAwaitingAfternoon || r.totalAwaitingNextDay || r.totalAwaitingScheduled || r.totalAwaitingWardResponse) ? `<div style="font-size:.72rem;color:var(--muted);margin-top:4px;">ค้างจ่าย ${(r.totalAwaitingAfternoon||0)+(r.totalAwaitingNextDay||0)+(r.totalAwaitingScheduled||0)} รายการ • รอหน่วยงานตอบกลับ ${r.totalAwaitingWardResponse||0} รายการ${r.nextScheduledIssueDate ? ' • กำหนด '+fmtDate(r.nextScheduledIssueDate) : ''}${r.overdueScheduledCount ? ' • เกินกำหนด '+r.overdueScheduledCount : ''}</div>` : ''}</td><td>${r.totalRequested}</td>
     <td><button class="table-btn primary" onclick="openAdminWorkModal('${r.requestId}')"><i class="fas fa-clipboard-check"></i> จัดการ</button>
       ${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(r.status) ? `<button class="table-btn secondary" onclick="adminCancelRequestUI('${r.requestId}','pending')"><i class="fas fa-ban"></i> ยกเลิกรายการค้างจ่าย</button>` : ''}
       ${Number(r.totalIssued || 0) === 0 ? `<button class="table-btn" style="background:#c44f4f;color:#fff" onclick="adminCancelRequestUI('${r.requestId}','all')"><i class="fas fa-trash"></i> ยกเลิกทั้งใบ</button>` : ''}</td></tr>`
@@ -854,7 +881,7 @@ async function openAdminWorkModal(requestId) {
   const detail = await callApi('getRequestDetail', { requestId });
   const isCounting = detail.header.status === 'received';
   const pendingStates = ['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'];
-  const workLines = pendingStates.includes(detail.header.status)
+  const workLines = pendingStates.includes(detail.header.status) || detail.header.status === 'awaiting_ward_response'
     ? detail.lines.filter(l => pendingStates.includes(l.lineStatus) && num(l.outstandingQty) > 0)
     : detail.lines.filter(l => !['cancelled','completed','issued_waiting_receipt'].includes(l.lineStatus));
   const rowsHtml = workLines.map(l => {
@@ -871,6 +898,7 @@ async function openAdminWorkModal(requestId) {
         <option value="afternoon" ${scheduleType === 'afternoon' ? 'selected' : ''}>รอจ่ายรอบบ่ายวันนี้</option>
         <option value="next_day" ${scheduleType === 'next_day' ? 'selected' : ''}>รอจ่ายวันถัดไป</option>
         <option value="scheduled" ${scheduleType === 'scheduled' ? 'selected' : ''}>กำหนดวันจ่ายเอง</option>
+        <option value="unavailable">ไม่มีในคลัง — รอหน่วยงานตอบกลับ</option>
       </select><input type="date" class="note-input" id="sdate_${l.lineNo}" value="${defaultDate}" style="margin-top:4px;${scheduleType === 'scheduled' ? '' : 'display:none'}" min="${localDateISO(0)}"></td>`}
       <td><input type="text" class="note-input" id="anote_${l.lineNo}" value="${escapeHtml(l.adminNote || l.wardNote || '')}" placeholder="หมายเหตุจ่ายกลาง"></td>
       ${isCounting ? '' : `<td><input type="text" class="note-input" id="snote_${l.lineNo}" value="${escapeHtml(l.scheduleNote || '')}" placeholder="เหตุผล/หมายเหตุการกำหนดวัน"></td>`}
@@ -903,6 +931,7 @@ function toggleScheduleDate(lineNo, changed = false) {
     dateInput.style.display = type === 'scheduled' ? '' : 'none';
     if (changed && type === 'next_day') dateInput.value = localDateISO(1);
     if (changed && type === 'afternoon') dateInput.value = localDateISO(0);
+    if (type === 'unavailable') dateInput.style.display = 'none';
   }
 }
 
@@ -959,8 +988,11 @@ async function adminSaveIssue(requestId) {
       const src = detail.lines.find(x => x.lineNo === l.lineNo);
       l.requestedQty = src ? src.requestedQty : 0;
     });
+    for (const line of lines) {
+      if (line.issueScheduleType === 'unavailable' && line.issuedQty > 0) throw new Error('รายการที่จ่ายได้บางส่วน ต้องกำหนดวันจ่ายส่วนที่เหลือ ไม่สามารถเลือกไม่มีในคลังได้');
+    }
     const result = await callApi('adminIssueRequest', { requestId, issuerName, lines });
-    toast('success', result.pendingNextDay ? `บันทึกแล้ว มีรายการรอจ่ายวันถัดไป ${result.pendingNextDay} รายการ` : result.pendingAfternoon ? `บันทึกแล้ว มีรายการรอจ่ายรอบบ่าย ${result.pendingAfternoon} รายการ` : result.pendingScheduled ? 'บันทึกแล้ว มีรายการรอจ่ายตามกำหนด' : 'จ่ายครบแล้ว รอหน่วยงานรับของ');
+    toast('success', result.pendingWardResponse ? `บันทึกแล้ว รอหน่วยงานตอบกลับ ${result.pendingWardResponse} รายการ` : result.pendingNextDay ? `บันทึกแล้ว มีรายการรอจ่ายวันถัดไป ${result.pendingNextDay} รายการ` : result.pendingAfternoon ? `บันทึกแล้ว มีรายการรอจ่ายรอบบ่าย ${result.pendingAfternoon} รายการ` : result.pendingScheduled ? 'บันทึกแล้ว มีรายการรอจ่ายตามกำหนด' : 'จ่ายครบแล้ว รอหน่วยงานรับของ');
     closeModal();
     await loadAdminWorkspace();
     await printRequest(requestId, 'issue-slip', printWindow);
