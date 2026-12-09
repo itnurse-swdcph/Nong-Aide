@@ -2,7 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const APP_VERSION = "2026.09.04.1";
+const APP_VERSION = "2026.12.09.01";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,6 +26,15 @@ function fail(message: string, status = 400) {
 }
 
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+
+function bangkokDate(offsetDays = 0) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
+  const date = new Date(Date.UTC(get("year"), get("month") - 1, get("day") + offsetDays));
+  return date.toISOString().slice(0, 10);
+}
 
 // ---------- Mappers ----------
 
@@ -66,13 +75,19 @@ function mapRequestLine(row: any) {
     issuedQty: row.issued_qty,
     outstandingQty: row.outstanding_qty,
     adminNote: row.admin_note,
+    lineStatus: row.line_status || 'pending', cancelReason: row.cancel_reason || '',
+    cancelledAt: row.cancelled_at || null, cancelledBy: row.cancelled_by || '',
+    wardReceiverName: row.ward_receiver_name || '', wardReceivedAt: row.ward_received_at || null,
+    issueScheduleType: row.issue_schedule_type || '', scheduledIssueDate: row.scheduled_issue_date || '',
+    scheduleNote: row.schedule_note || '', scheduleUpdatedAt: row.schedule_updated_at || null,
+    scheduleUpdatedBy: row.schedule_updated_by || '',
   };
 }
 
 const LINES_PAGE_SIZE = 1000;
 
 async function fetchLineTotalsByRequestId(ward?: string) {
-  const totalsByRequestId = new Map<string, { totalRequested: number; totalCounted: number; totalIssued: number; totalOutstanding: number }>();
+  const totalsByRequestId = new Map<string, { totalRequested: number; totalCounted: number; totalIssued: number; totalOutstanding: number; totalReadyReceipt: number; totalAwaitingAfternoon: number; totalAwaitingNextDay: number; totalAwaitingScheduled: number; nextScheduledIssueDate: string | null; overdueScheduledCount: number }>();
 
   let from = 0;
   for (;;) {
@@ -80,8 +95,8 @@ async function fetchLineTotalsByRequestId(ward?: string) {
       .from("sterile_request_lines")
       .select(
         ward
-          ? "request_id, requested_qty, counted_qty, issued_qty, outstanding_qty, sterile_requests!inner(ward)"
-          : "request_id, requested_qty, counted_qty, issued_qty, outstanding_qty",
+          ? "request_id, requested_qty, counted_qty, issued_qty, outstanding_qty, line_status, scheduled_issue_date, sterile_requests!inner(ward)"
+          : "request_id, requested_qty, counted_qty, issued_qty, outstanding_qty, line_status, scheduled_issue_date",
       )
       .range(from, from + LINES_PAGE_SIZE - 1);
     
@@ -96,11 +111,26 @@ async function fetchLineTotalsByRequestId(ward?: string) {
         totalCounted: 0,
         totalIssued: 0,
         totalOutstanding: 0,
+        totalReadyReceipt: 0,
+        totalAwaitingAfternoon: 0,
+        totalAwaitingNextDay: 0,
+        totalAwaitingScheduled: 0,
+        nextScheduledIssueDate: null,
+        overdueScheduledCount: 0,
       };
       current.totalRequested += Number(line.requested_qty) || 0;
       current.totalCounted += Number(line.counted_qty) || 0;
       current.totalIssued += Number(line.issued_qty) || 0;
       current.totalOutstanding += Number(line.outstanding_qty) || 0;
+      if (line.line_status === 'issued_waiting_receipt') current.totalReadyReceipt++;
+      if (line.line_status === 'awaiting_afternoon') current.totalAwaitingAfternoon++;
+      if (line.line_status === 'awaiting_next_day') current.totalAwaitingNextDay++;
+      if (line.line_status === 'awaiting_scheduled') current.totalAwaitingScheduled++;
+      if (['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && line.scheduled_issue_date) {
+        const scheduled = String(line.scheduled_issue_date);
+        if (!current.nextScheduledIssueDate || scheduled < current.nextScheduledIssueDate) current.nextScheduledIssueDate = scheduled;
+        if (scheduled < bangkokDate(0)) current.overdueScheduledCount++;
+      }
       totalsByRequestId.set(line.request_id, current);
     }
 
@@ -116,7 +146,7 @@ async function attachRequestTotals(headers: any[], ward?: string) {
   const totalsByRequestId = await fetchLineTotalsByRequestId(ward);
   return headers.map((h) => ({
     ...h,
-    ...(totalsByRequestId.get(h.requestId) || { totalRequested: 0, totalCounted: 0, totalIssued: 0, totalOutstanding: 0 }),
+    ...(totalsByRequestId.get(h.requestId) || { totalRequested: 0, totalCounted: 0, totalIssued: 0, totalOutstanding: 0, totalReadyReceipt: 0, totalAwaitingAfternoon: 0, totalAwaitingNextDay: 0, totalAwaitingScheduled: 0, nextScheduledIssueDate: null, overdueScheduledCount: 0 }),
   }));
 }
 
@@ -365,41 +395,105 @@ async function adminIssueRequest(body: any) {
   const { requestId, issuerName, lines } = body;
   const { data: existing, error: getErr } = await supabase.from("sterile_requests").select("*").eq("id", requestId).single();
   if (getErr) throw getErr;
-  if (!["processing", "awaiting_afternoon"].includes(existing.status)) {
+  if (!["processing", "awaiting_afternoon", "awaiting_next_day", "awaiting_scheduled", "issued_waiting_receipt"].includes(existing.status)) {
     throw new Error("ใบเบิกนี้ยังไม่พร้อมสำหรับบันทึกการจ่าย");
   }
 
+  const now = new Date().toISOString();
+  const today = bangkokDate(0);
   for (const l of lines || []) {
     const { data: sourceLine, error: lineErr } = await supabase
       .from("sterile_request_lines")
-      .select("requested_qty, issued_qty")
+      .select("id, requested_qty, issued_qty, line_status, issue_schedule_type, scheduled_issue_date, schedule_note")
       .eq("request_id", requestId)
       .eq("line_no", l.lineNo)
       .single();
     if (lineErr) throw lineErr;
+    if (["cancelled", "completed"].includes(sourceLine.line_status)) continue;
 
     const requestedQty = Number(sourceLine.requested_qty) || 0;
     const issuedQty = Math.min(Math.max(Number(l.issuedQty) || 0, 0), requestedQty);
     const outstandingQty = Math.max(requestedQty - issuedQty, 0);
+    let lineStatus = "issued_waiting_receipt";
+    let scheduleType = sourceLine.issue_schedule_type || null;
+    let scheduledDate = sourceLine.scheduled_issue_date || null;
+    let scheduleNote = sourceLine.schedule_note || null;
+
+    if (outstandingQty > 0) {
+      scheduleType = String(l.issueScheduleType || sourceLine.issue_schedule_type || "afternoon");
+      scheduleNote = l.scheduleNote !== undefined ? String(l.scheduleNote || "").trim() || null : scheduleNote;
+      if (scheduleType === "afternoon") {
+        lineStatus = "awaiting_afternoon";
+        scheduledDate = today;
+      } else if (scheduleType === "next_day") {
+        lineStatus = "awaiting_next_day";
+        scheduledDate = bangkokDate(1);
+      } else if (scheduleType === "scheduled") {
+        const requestedDate = String(l.scheduledIssueDate || "");
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate)) throw new Error(`กรุณาระบุวันที่จ่ายของรายการ ${l.lineNo}`);
+        scheduledDate = requestedDate;
+        lineStatus = "awaiting_scheduled";
+      } else {
+        throw new Error("รูปแบบกำหนดวันจ่ายไม่ถูกต้อง");
+      }
+    }
+
+    const scheduleChanged = scheduleType !== (sourceLine.issue_schedule_type || null)
+      || scheduledDate !== (sourceLine.scheduled_issue_date || null)
+      || scheduleNote !== (sourceLine.schedule_note || null);
+    const updatePayload: any = {
+      issued_qty: issuedQty,
+      outstanding_qty: outstandingQty,
+      line_status: lineStatus,
+      admin_note: l.adminNote !== undefined ? l.adminNote : null,
+    };
+    if (outstandingQty > 0) {
+      updatePayload.issue_schedule_type = scheduleType;
+      updatePayload.scheduled_issue_date = scheduledDate;
+      updatePayload.schedule_note = scheduleNote;
+      if (scheduleChanged) {
+        updatePayload.schedule_updated_at = now;
+        updatePayload.schedule_updated_by = issuerName;
+      }
+    }
     const { error: updateErr } = await supabase.from("sterile_request_lines")
-      .update({
-        issued_qty: issuedQty,
-        outstanding_qty: outstandingQty,
-        admin_note: l.adminNote !== undefined ? l.adminNote : null
-      })
+      .update(updatePayload)
       .eq("request_id", requestId)
       .eq("line_no", l.lineNo);
     if (updateErr) throw updateErr;
+
+    if (outstandingQty > 0 && scheduleChanged) {
+      const { error: historyErr } = await supabase.from("sterile_issue_schedule_log").insert({
+        request_id: requestId,
+        line_id: sourceLine.id,
+        request_no: existing.request_no,
+        line_no: l.lineNo,
+        from_schedule_type: sourceLine.issue_schedule_type || null,
+        to_schedule_type: scheduleType,
+        from_scheduled_date: sourceLine.scheduled_issue_date || null,
+        to_scheduled_date: scheduledDate,
+        note: scheduleNote,
+        changed_by: issuerName,
+        created_at: now,
+      });
+      if (historyErr) throw historyErr;
+    }
   }
 
-  const { data: totals, error: totalsErr } = await supabase
-    .from("sterile_request_lines")
-    .select("outstanding_qty")
-    .eq("request_id", requestId);
-  if (totalsErr) throw totalsErr;
-  const totalOutstanding = (totals || []).reduce((sum: number, line: any) => sum + (Number(line.outstanding_qty) || 0), 0);
-  const nextStatus = totalOutstanding > 0 ? "awaiting_afternoon" : "issued_waiting_receipt";
-  const now = new Date().toISOString();
+  const { data: states, error: stateErr } = await supabase.from("sterile_request_lines")
+    .select("line_status").eq("request_id", requestId);
+  if (stateErr) throw stateErr;
+  const values = (states || []).map((x: any) => x.line_status);
+  const pendingAfternoon = values.filter((x: string) => x === "awaiting_afternoon").length;
+  const pendingNextDay = values.filter((x: string) => x === "awaiting_next_day").length;
+  const pendingScheduled = values.filter((x: string) => x === "awaiting_scheduled").length;
+  const ready = values.filter((x: string) => x === "issued_waiting_receipt").length;
+  const nextStatus = pendingAfternoon ? "awaiting_afternoon"
+    : pendingNextDay ? "awaiting_next_day"
+    : pendingScheduled ? "awaiting_scheduled"
+    : ready ? "issued_waiting_receipt"
+    : values.includes("completed") ? "completed" : "cancelled";
+
   const { error: headerErr } = await supabase.from("sterile_requests").update({
     status: nextStatus,
     admin_issuer_name: issuerName,
@@ -409,56 +503,66 @@ async function adminIssueRequest(body: any) {
   }).eq("id", requestId);
   if (headerErr) throw headerErr;
 
+  const pendingTotal = pendingAfternoon + pendingNextDay + pendingScheduled;
   await logStatus(requestId, existing.request_no, existing.status, nextStatus, null, issuerName,
-    nextStatus === "awaiting_afternoon" ? "admin_issue_partial_waiting_afternoon" : "admin_issue_request",
-    nextStatus === "awaiting_afternoon" ? `ยังจ่ายไม่ครบ คงเหลือรวม ${totalOutstanding}` : undefined);
-  return { requestId, status: nextStatus, totalOutstanding };
+    pendingTotal ? "admin_issue_pending_scheduled" : "admin_issue_request",
+    pendingTotal ? `ค้างจ่าย ${pendingTotal} รายการ (รอบบ่าย ${pendingAfternoon}, วันถัดไป ${pendingNextDay}, กำหนดวันอื่น ${pendingScheduled})` : undefined);
+  return { requestId, status: nextStatus, pendingAfternoon, pendingNextDay, pendingScheduled, readyReceipt: ready };
 }
 
 async function confirmWardReceipt(body: any) {
   const { requestId, receiverName } = body;
-  const { data: existing, error: getErr } = await supabase.from("sterile_requests").select("*").eq("id", requestId).single();
-  if (getErr) throw getErr;
-  if (existing.status !== "issued_waiting_receipt") throw new Error("ใบเบิกนี้ยังไม่อยู่ในสถานะรอรับของ");
-
+  const { data: existing, error } = await supabase.from("sterile_requests").select("*").eq("id", requestId).single();
+  if (error) throw error;
+  if (!["issued_waiting_receipt", "awaiting_afternoon"].includes(existing.status)) throw new Error("ไม่มีรายการที่พร้อมให้หน่วยงานรับของ");
+  const { data: ready, error: readyErr } = await supabase.from("sterile_request_lines").select("line_no").eq("request_id", requestId).eq("line_status", "issued_waiting_receipt");
+  if (readyErr) throw readyErr;
+  if (!ready?.length) throw new Error("ไม่มีรายการที่จ่ายครบและพร้อมรับของ");
   const now = new Date().toISOString();
-  await supabase.from("sterile_requests").update({
-    status: "completed",
-    ward_receiver_name: receiverName,
-    ward_received_at: now,
-    last_updated_at: now,
-    last_updated_by: receiverName,
-  }).eq("id", requestId);
+  const { error: receiveErr } = await supabase.from("sterile_request_lines").update({ line_status: "completed", ward_receiver_name: receiverName, ward_received_at: now }).eq("request_id", requestId).eq("line_status", "issued_waiting_receipt");
+  if (receiveErr) throw receiveErr;
+  const { data: after, error: afterErr } = await supabase.from("sterile_request_lines").select("line_status").eq("request_id", requestId);
+  if (afterErr) throw afterErr;
+  const values = (after || []).map((x: any) => x.line_status);
+  const next = values.includes("awaiting_afternoon") ? "awaiting_afternoon" : values.includes("issued_waiting_receipt") ? "issued_waiting_receipt" : values.some((x: string) => !["completed","cancelled"].includes(x)) ? "processing" : values.includes("completed") ? "completed" : "cancelled";
+  const { error: updateErr } = await supabase.from("sterile_requests").update({ status: next, ward_receiver_name: receiverName, ward_received_at: now, last_updated_at: now, last_updated_by: receiverName }).eq("id", requestId);
+  if (updateErr) throw updateErr;
+  await logStatus(requestId, existing.request_no, existing.status, next, existing.ward, receiverName, "confirm_ward_receipt_partial", `รับของแล้ว ${ready.length} รายการ`);
+  return { requestId, status: next, receivedCount: ready.length };
+}
 
-  // Update carry forward for outstanding items
-  const { data: lines } = await supabase.from("sterile_request_lines").select("*").eq("request_id", requestId);
-  for (const l of lines || []) {
-    const outstanding = Number(l.outstanding_qty) || 0;
-    if (outstanding > 0) {
-      // Upsert into sterile_carry_forward
-      const { data: cf } = await supabase.from("sterile_carry_forward")
-        .select("outstanding_qty").eq("ward", existing.ward).eq("item_name", l.item_name).maybeSingle();
-      
-      if (cf) {
-        await supabase.from("sterile_carry_forward")
-          .update({ outstanding_qty: Number(cf.outstanding_qty) + outstanding, updated_at: now })
-          .eq("ward", existing.ward).eq("item_name", l.item_name);
-      } else {
-        await supabase.from("sterile_carry_forward")
-          .insert({
-            ward: existing.ward,
-            item_name: l.item_name,
-            main_category: l.main_category,
-            unit: l.unit,
-            outstanding_qty: outstanding,
-            updated_at: now
-          });
-      }
-    }
+async function adminCancelRequest(body: any) {
+  const { requestId, scope, reason, actorName } = body;
+  const why = String(reason || "").trim();
+  if (!why) throw new Error("กรุณาระบุเหตุผลการยกเลิก");
+  if (!["all","afternoon"].includes(scope)) throw new Error("ไม่พบขอบเขตการยกเลิก");
+  const { data: head, error } = await supabase.from("sterile_requests").select("*").eq("id", requestId).single();
+  if (error) throw error;
+  if (["completed","cancelled"].includes(head.status)) throw new Error("ใบเบิกนี้ปิดงานแล้ว ไม่สามารถยกเลิกได้");
+  const { data: lines, error: lineErr } = await supabase.from("sterile_request_lines").select("line_no, issued_qty, line_status, outstanding_qty").eq("request_id", requestId);
+  if (lineErr) throw lineErr;
+  let targets: any[];
+  if (scope === "all") {
+    if ((lines || []).some((x: any) => Number(x.issued_qty) > 0 || ["issued_waiting_receipt","completed"].includes(x.line_status))) throw new Error("มีรายการที่จ่ายของออกไปแล้ว จึงยกเลิกทั้งใบไม่ได้ กรุณายกเลิกเฉพาะรายการรอจ่ายรอบบ่าย");
+    if ((lines || []).some((x: any) => x.line_status === "cancelled")) throw new Error("ใบเบิกมีรายการที่ถูกยกเลิกไปแล้ว ไม่สามารถยกเลิกทั้งใบซ้ำได้");
+    targets = lines || [];
+  } else {
+    targets = (lines || []).filter((x: any) => x.line_status === "awaiting_afternoon" && Number(x.outstanding_qty) > 0);
+    if (!targets.length) throw new Error("ไม่มีรายการรอจ่ายรอบบ่ายที่สามารถยกเลิกได้");
   }
-
-  await logStatus(requestId, existing.request_no, existing.status, "completed", existing.ward, receiverName, "confirm_ward_receipt");
-  return { requestId, status: "completed" };
+  const now = new Date().toISOString(), by = actorName || "จ่ายกลาง";
+  for (const line of targets) {
+    const { error: updateErr } = await supabase.from("sterile_request_lines").update({ line_status: Number(line.issued_qty) > 0 ? "issued_waiting_receipt" : "cancelled", outstanding_qty: 0, cancel_reason: why, cancelled_at: now, cancelled_by: by }).eq("request_id", requestId).eq("line_no", line.line_no);
+    if (updateErr) throw updateErr;
+  }
+  const { data: after, error: afterErr } = await supabase.from("sterile_request_lines").select("line_status").eq("request_id", requestId);
+  if (afterErr) throw afterErr;
+  const states = (after || []).map((x: any) => x.line_status);
+  const next = states.includes("awaiting_afternoon") ? "awaiting_afternoon" : states.includes("issued_waiting_receipt") ? "issued_waiting_receipt" : states.some((x: string) => !["completed","cancelled"].includes(x)) ? "processing" : states.includes("completed") ? "completed" : "cancelled";
+  const { error: headErr } = await supabase.from("sterile_requests").update({ status: next, last_updated_at: now, last_updated_by: by }).eq("id", requestId);
+  if (headErr) throw headErr;
+  await logStatus(requestId, head.request_no, head.status, next, null, by, scope === "all" ? "admin_cancel_request_all" : "admin_cancel_afternoon_lines", `ยกเลิก ${targets.length} รายการ: ${why}`);
+  return { requestId, status: next, cancelledCount: targets.length };
 }
 
 async function getSterileMasterAdmin() {
@@ -522,7 +626,9 @@ Deno.serve(async (req: Request) => {
         case "adminIssueRequest":
           return ok(await adminIssueRequest(body), "บันทึกการจ่ายของสำเร็จ");
         case "confirmWardReceipt":
-          return ok(await confirmWardReceipt(body), "รับของและปิดงานสำเร็จ");
+          return ok(await confirmWardReceipt(body), "รับของสำเร็จ");
+        case "adminCancelRequest":
+          return ok(await adminCancelRequest(body), "ยกเลิกรายการสำเร็จ");
         default:
           return fail(`ไม่รู้จัก action: ${body.action}`, 404);
       }
