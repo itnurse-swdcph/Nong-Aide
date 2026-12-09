@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aide-swd-v2026.11.27.02';
+const CACHE_NAME = 'aide-swd-v2026.12.09.01';
 
 self.addEventListener('install', event => {
   self.skipWaiting();
