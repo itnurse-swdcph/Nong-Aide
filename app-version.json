@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.09.01",
-  "updatedAt": "2026-12-09T15:33:00+07:00",
-  "changes": "Per-item issue scheduling, next calendar day (including holidays), and schedule history"
+  "version": "2026.12.09.02",
+  "updatedAt": "2026-12-09T16:00:00+07:00",
+  "changes": "Unavailable item response: ward can wait for next calendar day or cancel; per-line response history"
 }
