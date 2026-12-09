@@ -245,6 +245,8 @@ const STATUS_LABELS = {
   received: 'แอดมินรับแล้ว รอบันทึกตอบรับ',
   processing: 'กำลังดำเนินการ (นับ/เตรียมจ่าย)',
   awaiting_afternoon: 'รอจ่ายรอบบ่าย',
+  awaiting_next_day: 'รอจ่ายวันถัดไป',
+  awaiting_scheduled: 'รอจ่ายตามกำหนด',
   issued_waiting_receipt: 'จ่ายครบแล้ว รอหน่วยงานรับของ',
   completed: 'เสร็จสิ้น',
   cancelled: 'ยกเลิก'
@@ -256,6 +258,17 @@ function toast(icon, title) {
   Swal.fire({ icon, title, timer: 1800, showConfirmButton: false, toast: true, position: 'top-end' });
 }
 function num(v) { const n = Number(v); return isNaN(n) ? 0 : n; }
+function localDateISO(offsetDays = 0) {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + offsetDays);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function displayScheduleDate(value) {
+  return value ? fmtDate(value) : '-';
+}
+
 
 function logoutSystem() {
   sessionStorage.clear();
@@ -674,7 +687,7 @@ async function submitRequest(event) {
 async function viewRequest(requestId) {
   const detail = await callApi('getRequestDetail', { requestId });
   const rowsHtml = detail.lines.map(l => `
-    <tr><td>${escapeHtml(l.itemName)}<div style="font-size:.75rem;color:var(--muted)">${({pending:'รอดำเนินการ',processing:'กำลังเตรียมจ่าย',awaiting_afternoon:'รอจ่ายรอบบ่าย',issued_waiting_receipt:'รอหน่วยงานรับของ',completed:'รับของแล้ว',cancelled:'ยกเลิก'})[l.lineStatus] || ''}</div></td><td>${l.carriedQty || 0}</td><td>${l.exchangedQty}</td>
+    <tr><td>${escapeHtml(l.itemName)}<div style="font-size:.75rem;color:var(--muted)">${({pending:'รอดำเนินการ',processing:'กำลังเตรียมจ่าย',awaiting_afternoon:'รอจ่ายรอบบ่าย',awaiting_next_day:'รอจ่ายวันถัดไป',awaiting_scheduled:'รอจ่ายตามกำหนด',issued_waiting_receipt:'รอหน่วยงานรับของ',completed:'รับของแล้ว',cancelled:'ยกเลิก'})[l.lineStatus] || ''}${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(l.lineStatus) && l.scheduledIssueDate ? ' • กำหนดจ่าย '+displayScheduleDate(l.scheduledIssueDate) : ''}</div></td><td>${l.carriedQty || 0}</td><td>${l.exchangedQty}</td>
     <td>${l.requestedQty}</td><td>${l.countedQty || '-'}</td><td>${l.issuedQty || '-'}</td>
     <td>${l.outstandingQty || '-'}</td><td>${escapeHtml(l.adminNote || l.wardNote || '')}${l.cancelReason ? '<div><b>เหตุผลยกเลิก:</b> '+escapeHtml(l.cancelReason)+'</div>' : ''}</td></tr>`).join('');
 openModal(`ใบเบิก ${detail.header.requestNo}`, `${detail.header.ward} • วันที่ใบเบิก ${fmtDate(detail.header.requestDate)} • ทำรายการ ${fmtDateTime(detail.header.submittedAt)} • เวร${detail.header.shift}`, `
@@ -768,7 +781,7 @@ async function loadAdminWorkspace() {
 
 function renderAdminAll() {
   const queue = adminRequests.filter(r => r.status === 'submitted');
-  const processing = adminRequests.filter(r => ['received', 'processing', 'awaiting_afternoon'].includes(r.status));
+  const processing = adminRequests.filter(r => ['received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled'].includes(r.status)).sort((a,b) => String(a.nextScheduledIssueDate || '9999-99-99').localeCompare(String(b.nextScheduledIssueDate || '9999-99-99')));
   const waiting = adminRequests.filter(r => Number(r.totalReadyReceipt || 0) > 0);
 
   document.getElementById('adminQueueMetric').textContent = queue.length;
@@ -840,34 +853,51 @@ function adminReceive(requestId) {
 async function openAdminWorkModal(requestId) {
   const detail = await callApi('getRequestDetail', { requestId });
   const isCounting = detail.header.status === 'received';
-  const workLines = detail.header.status === 'awaiting_afternoon'
-    ? detail.lines.filter(l => l.lineStatus === 'awaiting_afternoon')
+  const pendingStates = ['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'];
+  const workLines = pendingStates.includes(detail.header.status)
+    ? detail.lines.filter(l => pendingStates.includes(l.lineStatus) && num(l.outstandingQty) > 0)
     : detail.lines.filter(l => !['cancelled','completed','issued_waiting_receipt'].includes(l.lineStatus));
-  const rowsHtml = workLines.map(l => `
+  const rowsHtml = workLines.map(l => {
+    const scheduleType = l.issueScheduleType || 'afternoon';
+    const defaultDate = l.scheduledIssueDate || (scheduleType === 'next_day' ? localDateISO(1) : localDateISO(0));
+    return `
     <tr data-line="${l.lineNo}">
       <td>${escapeHtml(l.itemName)}<div style="color:var(--muted);font-size:.72rem;">${escapeHtml(l.unit)}</div></td>
       <td>${l.exchangedQty}</td>
       <td>${l.requestedQty}</td>
       <td><input type="number" min="0" class="qty-input" id="cnt_${l.lineNo}" value="${l.countedQty !== '' && l.countedQty !== undefined ? l.countedQty : l.requestedQty}" ${isCounting ? '' : 'disabled'}></td>
-      <td><input type="number" min="0" class="qty-input" id="iss_${l.lineNo}" value="${l.issuedQty !== null && l.issuedQty !== undefined && l.issuedQty !== '' ? l.issuedQty : (isCounting ? '' : l.countedQty || 0)}" ${isCounting || (detail.header.status === 'awaiting_afternoon' && num(l.outstandingQty) <= 0) ? 'disabled' : ''}></td>
-      <td><input type="text" class="note-input" id="anote_${l.lineNo}" value="${escapeHtml(l.adminNote || l.wardNote || '')}" placeholder="หมายเหตุ (แก้ไขหรือเพิ่มเติมได้)"></td>
-    </tr>`).join('');
+      <td><input type="number" min="0" class="qty-input" id="iss_${l.lineNo}" value="${l.issuedQty !== null && l.issuedQty !== undefined && l.issuedQty !== '' ? l.issuedQty : (isCounting ? '' : l.countedQty || 0)}" ${isCounting ? 'disabled' : ''}></td>
+      ${isCounting ? '' : `<td><select class="note-input" id="sched_${l.lineNo}" onchange="toggleScheduleDate(${l.lineNo})">
+        <option value="afternoon" ${scheduleType === 'afternoon' ? 'selected' : ''}>รอจ่ายรอบบ่ายวันนี้</option>
+        <option value="next_day" ${scheduleType === 'next_day' ? 'selected' : ''}>รอจ่ายวันถัดไป</option>
+        <option value="scheduled" ${scheduleType === 'scheduled' ? 'selected' : ''}>กำหนดวันจ่ายเอง</option>
+      </select><input type="date" class="note-input" id="sdate_${l.lineNo}" value="${defaultDate}" style="margin-top:4px;${scheduleType === 'scheduled' ? '' : 'display:none'}" min="${localDateISO(0)}"></td>`}
+      <td><input type="text" class="note-input" id="anote_${l.lineNo}" value="${escapeHtml(l.adminNote || l.wardNote || '')}" placeholder="หมายเหตุจ่ายกลาง"></td>
+      ${isCounting ? '' : `<td><input type="text" class="note-input" id="snote_${l.lineNo}" value="${escapeHtml(l.scheduleNote || '')}" placeholder="เหตุผล/หมายเหตุการกำหนดวัน"></td>`}
+    </tr>`;
+  }).join('');
 
   const buttons = isCounting
     ? [{ label: 'บันทึกรายการตอบรับ', cls: 'primary-btn', onClick: () => adminSaveCount(requestId) }]
-    : [{ label: detail.header.status === 'awaiting_afternoon' ? 'บันทึกการจ่ายรอบบ่าย' : 'กดจ่ายของ / ลงชื่อผู้จ่าย', cls: 'primary-btn', onClick: () => adminSaveIssue(requestId) }];
+    : [{ label: 'บันทึกยอดจ่ายและกำหนดวันจ่าย', cls: 'primary-btn', onClick: () => adminSaveIssue(requestId) }];
 
   openModal(`จัดการใบเบิก — ${detail.header.requestNo}`,
 `${detail.header.ward} • วันที่ใบเบิก ${fmtDate(detail.header.requestDate)} • ทำรายการ ${fmtDateTime(detail.header.submittedAt)} • เวร${detail.header.shift} • ผู้เบิก: ${escapeHtml(detail.header.requesterName)}`,
     `<p style="margin-bottom:10px;">สถานะปัจจุบัน: ${statusTag(detail.header.status)}</p>
-     ${detail.header.status === 'awaiting_afternoon' ? '<p style="color:#b45309;margin:0 0 10px;">แสดงเฉพาะรายการที่ยังรอจ่ายรอบบ่าย รายการที่จ่ายครบแล้วแยกไปให้หน่วยงานรับของ</p>' : ''}
+     ${pendingStates.includes(detail.header.status) ? '<p style="color:#64748b;margin:0 0 10px;">กำหนดวันจ่ายได้แยกเป็นรายรายการ • วันถัดไปนับตามปฏิทิน แม้ตรงวันหยุด</p>' : ''}
      ${!workLines.length ? '<p>ไม่มีรายการค้างจ่ายในใบเบิกนี้</p>' : ''}
      <div class="table-wrap"><table>
-       <thead><tr><th>รายการ</th><th>ส่งแลก</th><th>ขอเบิก</th><th>นับได้ ${isCounting ? '' : '(บันทึกแล้ว)'}</th><th>จ่าย ${isCounting ? '(รอบันทึกก่อน)' : ''}</th><th>หมายเหตุ</th></tr></thead>
+       <thead><tr><th>รายการ</th><th>ส่งแลก</th><th>ขอเบิก</th><th>นับได้ ${isCounting ? '' : '(บันทึกแล้ว)'}</th><th>จ่ายสะสม</th>${isCounting ? '' : '<th>กำหนดจ่าย</th>'}<th>หมายเหตุจ่ายกลาง</th>${isCounting ? '' : '<th>หมายเหตุกำหนดวัน</th>'}</tr></thead>
        <tbody>${rowsHtml}</tbody>
      </table></div>
      ${isCounting ? '' : `<div class="field" style="margin-top:16px;max-width:320px;">ชื่อผู้จ่ายของ (ลงชื่อ)<input type="text" id="adminIssuerName" placeholder="ชื่อ-นามสกุล"></div>`}
     `, buttons);
+}
+
+function toggleScheduleDate(lineNo) {
+  const type = document.getElementById('sched_' + lineNo)?.value;
+  const dateInput = document.getElementById('sdate_' + lineNo);
+  if (dateInput) dateInput.style.display = type === 'scheduled' ? '' : 'none';
 }
 
 async function adminSaveCount(requestId) {
@@ -901,6 +931,9 @@ async function adminSaveIssue(requestId) {
       lineNo,
       requestedQty: undefined,
       issuedQty: num(document.getElementById('iss_' + lineNo).value),
+      issueScheduleType: document.getElementById('sched_' + lineNo)?.value || 'afternoon',
+      scheduledIssueDate: document.getElementById('sched_' + lineNo)?.value === 'scheduled' ? document.getElementById('sdate_' + lineNo)?.value : (document.getElementById('sched_' + lineNo)?.value === 'next_day' ? localDateISO(1) : localDateISO(0)),
+      scheduleNote: document.getElementById('snote_' + lineNo)?.value.trim() || '',
       adminNote: document.getElementById('anote_' + lineNo).value.trim()
     };
   });
@@ -915,7 +948,7 @@ async function adminSaveIssue(requestId) {
       l.requestedQty = src ? src.requestedQty : 0;
     });
     const result = await callApi('adminIssueRequest', { requestId, issuerName, lines });
-    toast('success', result.status === 'awaiting_afternoon' ? 'บันทึกแล้ว มีรายการรอจ่ายรอบบ่าย' : 'จ่ายครบแล้ว รอหน่วยงานรับของ');
+    toast('success', result.pendingNextDay ? `บันทึกแล้ว มีรายการรอจ่ายวันถัดไป ${result.pendingNextDay} รายการ` : result.pendingAfternoon ? `บันทึกแล้ว มีรายการรอจ่ายรอบบ่าย ${result.pendingAfternoon} รายการ` : result.pendingScheduled ? 'บันทึกแล้ว มีรายการรอจ่ายตามกำหนด' : 'จ่ายครบแล้ว รอหน่วยงานรับของ');
     closeModal();
     await loadAdminWorkspace();
     await printRequest(requestId, 'issue-slip', printWindow);
