@@ -430,7 +430,7 @@ async function adminIssueRequest(body: any) {
         scheduledDate = bangkokDate(1);
       } else if (scheduleType === "scheduled") {
         const requestedDate = String(l.scheduledIssueDate || "");
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate)) throw new Error(`กรุณาระบุวันที่จ่ายของรายการ ${l.lineNo}`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) throw new Error(`กรุณาระบุวันที่จ่ายของรายการ ${l.lineNo}`);
         scheduledDate = requestedDate;
         lineStatus = "awaiting_scheduled";
       } else {
@@ -535,7 +535,7 @@ async function adminCancelRequest(body: any) {
   const { requestId, scope, reason, actorName } = body;
   const why = String(reason || "").trim();
   if (!why) throw new Error("กรุณาระบุเหตุผลการยกเลิก");
-  if (!["all","afternoon"].includes(scope)) throw new Error("ไม่พบขอบเขตการยกเลิก");
+  if (!["all","afternoon","pending"].includes(scope)) throw new Error("ไม่พบขอบเขตการยกเลิก");
   const { data: head, error } = await supabase.from("sterile_requests").select("*").eq("id", requestId).single();
   if (error) throw error;
   if (["completed","cancelled"].includes(head.status)) throw new Error("ใบเบิกนี้ปิดงานแล้ว ไม่สามารถยกเลิกได้");
@@ -546,9 +546,12 @@ async function adminCancelRequest(body: any) {
     if ((lines || []).some((x: any) => Number(x.issued_qty) > 0 || ["issued_waiting_receipt","completed"].includes(x.line_status))) throw new Error("มีรายการที่จ่ายของออกไปแล้ว จึงยกเลิกทั้งใบไม่ได้ กรุณายกเลิกเฉพาะรายการรอจ่ายรอบบ่าย");
     if ((lines || []).some((x: any) => x.line_status === "cancelled")) throw new Error("ใบเบิกมีรายการที่ถูกยกเลิกไปแล้ว ไม่สามารถยกเลิกทั้งใบซ้ำได้");
     targets = lines || [];
-  } else {
+  } else if (scope === "afternoon") {
     targets = (lines || []).filter((x: any) => x.line_status === "awaiting_afternoon" && Number(x.outstanding_qty) > 0);
     if (!targets.length) throw new Error("ไม่มีรายการรอจ่ายรอบบ่ายที่สามารถยกเลิกได้");
+  } else {
+    targets = (lines || []).filter((x: any) => ["awaiting_afternoon","awaiting_next_day","awaiting_scheduled"].includes(x.line_status) && Number(x.outstanding_qty) > 0);
+    if (!targets.length) throw new Error("ไม่มีรายการค้างจ่ายที่สามารถยกเลิกได้");
   }
   const now = new Date().toISOString(), by = actorName || "จ่ายกลาง";
   for (const line of targets) {
@@ -561,7 +564,7 @@ async function adminCancelRequest(body: any) {
   const next = states.includes("awaiting_afternoon") ? "awaiting_afternoon" : states.includes("issued_waiting_receipt") ? "issued_waiting_receipt" : states.some((x: string) => !["completed","cancelled"].includes(x)) ? "processing" : states.includes("completed") ? "completed" : "cancelled";
   const { error: headErr } = await supabase.from("sterile_requests").update({ status: next, last_updated_at: now, last_updated_by: by }).eq("id", requestId);
   if (headErr) throw headErr;
-  await logStatus(requestId, head.request_no, head.status, next, null, by, scope === "all" ? "admin_cancel_request_all" : "admin_cancel_afternoon_lines", `ยกเลิก ${targets.length} รายการ: ${why}`);
+  await logStatus(requestId, head.request_no, head.status, next, null, by, scope === "all" ? "admin_cancel_request_all" : scope === "afternoon" ? "admin_cancel_afternoon_lines" : "admin_cancel_pending_lines", `ยกเลิก ${targets.length} รายการ: ${why}`);
   return { requestId, status: next, cancelledCount: targets.length };
 }
 
