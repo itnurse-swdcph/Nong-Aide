@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.09.02",
-  "updatedAt": "2026-12-09T16:00:00+07:00",
-  "changes": "Unavailable item response: ward can wait for next calendar day or cancel; per-line response history"
+  "version": "2026.12.09.03",
+  "updatedAt": "2026-12-09T17:00:00+07:00",
+  "changes": "Central sterile can adjust requested quantities with reasons and add counted items while receiving"
 }
