@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.27.02",
-  "updatedAt": "2026-11-27T09:35:00+07:00",
-  "changes": "Correct request ST-REQ-20261126-007 quantities and refresh status colors"
+  "version": "2026.12.09.01",
+  "updatedAt": "2026-12-09T16:00:00+07:00",
+  "changes": "Add per-item scheduled issue dates, next-calendar-day queue and schedule audit history"
 }
