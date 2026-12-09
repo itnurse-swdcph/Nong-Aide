@@ -255,7 +255,27 @@ async function getRequestDetail(requestId: string) {
     .order("line_no");
   if (lineErr) throw lineErr;
 
-  return { header: mapRequestHeader(header), lines: (lines || []).map(mapRequestLine) };
+  const { data: scheduleHistory, error: historyErr } = await supabase
+    .from("sterile_issue_schedule_log")
+    .select("*")
+    .eq("request_id", requestId)
+    .order("created_at", { ascending: false });
+  if (historyErr) throw historyErr;
+
+  return {
+    header: mapRequestHeader(header),
+    lines: (lines || []).map(mapRequestLine),
+    scheduleHistory: (scheduleHistory || []).map((x: any) => ({
+      lineNo: x.line_no,
+      fromScheduleType: x.from_schedule_type,
+      toScheduleType: x.to_schedule_type,
+      fromScheduledDate: x.from_scheduled_date,
+      toScheduledDate: x.to_scheduled_date,
+      note: x.note,
+      changedBy: x.changed_by,
+      createdAt: x.created_at,
+    })),
+  };
 }
 
 // ---------- Action handlers: WRITE ----------
@@ -514,7 +534,7 @@ async function confirmWardReceipt(body: any) {
   const { requestId, receiverName } = body;
   const { data: existing, error } = await supabase.from("sterile_requests").select("*").eq("id", requestId).single();
   if (error) throw error;
-  if (!["issued_waiting_receipt", "awaiting_afternoon"].includes(existing.status)) throw new Error("ไม่มีรายการที่พร้อมให้หน่วยงานรับของ");
+  if (!["issued_waiting_receipt", "awaiting_afternoon", "awaiting_next_day", "awaiting_scheduled"].includes(existing.status)) throw new Error("ไม่มีรายการที่พร้อมให้หน่วยงานรับของ");
   const { data: ready, error: readyErr } = await supabase.from("sterile_request_lines").select("line_no").eq("request_id", requestId).eq("line_status", "issued_waiting_receipt");
   if (readyErr) throw readyErr;
   if (!ready?.length) throw new Error("ไม่มีรายการที่จ่ายครบและพร้อมรับของ");
@@ -524,7 +544,12 @@ async function confirmWardReceipt(body: any) {
   const { data: after, error: afterErr } = await supabase.from("sterile_request_lines").select("line_status").eq("request_id", requestId);
   if (afterErr) throw afterErr;
   const values = (after || []).map((x: any) => x.line_status);
-  const next = values.includes("awaiting_afternoon") ? "awaiting_afternoon" : values.includes("issued_waiting_receipt") ? "issued_waiting_receipt" : values.some((x: string) => !["completed","cancelled"].includes(x)) ? "processing" : values.includes("completed") ? "completed" : "cancelled";
+  const next = values.includes("awaiting_afternoon") ? "awaiting_afternoon"
+    : values.includes("awaiting_next_day") ? "awaiting_next_day"
+    : values.includes("awaiting_scheduled") ? "awaiting_scheduled"
+    : values.includes("issued_waiting_receipt") ? "issued_waiting_receipt"
+    : values.some((x: string) => !["completed","cancelled"].includes(x)) ? "processing"
+    : values.includes("completed") ? "completed" : "cancelled";
   const { error: updateErr } = await supabase.from("sterile_requests").update({ status: next, ward_receiver_name: receiverName, ward_received_at: now, last_updated_at: now, last_updated_by: receiverName }).eq("id", requestId);
   if (updateErr) throw updateErr;
   await logStatus(requestId, existing.request_no, existing.status, next, existing.ward, receiverName, "confirm_ward_receipt_partial", `รับของแล้ว ${ready.length} รายการ`);
@@ -561,7 +586,12 @@ async function adminCancelRequest(body: any) {
   const { data: after, error: afterErr } = await supabase.from("sterile_request_lines").select("line_status").eq("request_id", requestId);
   if (afterErr) throw afterErr;
   const states = (after || []).map((x: any) => x.line_status);
-  const next = states.includes("awaiting_afternoon") ? "awaiting_afternoon" : states.includes("issued_waiting_receipt") ? "issued_waiting_receipt" : states.some((x: string) => !["completed","cancelled"].includes(x)) ? "processing" : states.includes("completed") ? "completed" : "cancelled";
+  const next = states.includes("awaiting_afternoon") ? "awaiting_afternoon"
+    : states.includes("awaiting_next_day") ? "awaiting_next_day"
+    : states.includes("awaiting_scheduled") ? "awaiting_scheduled"
+    : states.includes("issued_waiting_receipt") ? "issued_waiting_receipt"
+    : states.some((x: string) => !["completed","cancelled"].includes(x)) ? "processing"
+    : states.includes("completed") ? "completed" : "cancelled";
   const { error: headErr } = await supabase.from("sterile_requests").update({ status: next, last_updated_at: now, last_updated_by: by }).eq("id", requestId);
   if (headErr) throw headErr;
   await logStatus(requestId, head.request_no, head.status, next, null, by, scope === "all" ? "admin_cancel_request_all" : scope === "afternoon" ? "admin_cancel_afternoon_lines" : "admin_cancel_pending_lines", `ยกเลิก ${targets.length} รายการ: ${why}`);
