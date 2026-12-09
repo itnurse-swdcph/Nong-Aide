@@ -118,16 +118,18 @@ async function fetchLineTotalsByRequestId(ward?: string) {
         nextScheduledIssueDate: null,
         overdueScheduledCount: 0,
         totalDueToday: 0,
+        totalAwaitingAfternoonQty: 0,
+        totalDueTodayQty: 0,
       };
       current.totalRequested += Number(line.requested_qty) || 0;
       current.totalCounted += Number(line.counted_qty) || 0;
       current.totalIssued += Number(line.issued_qty) || 0;
       current.totalOutstanding += Number(line.outstanding_qty) || 0;
       if (line.line_status === 'issued_waiting_receipt') current.totalReadyReceipt++;
-      if (line.line_status === 'awaiting_afternoon') current.totalAwaitingAfternoon++;
+      if (line.line_status === 'awaiting_afternoon') { current.totalAwaitingAfternoon++; current.totalAwaitingAfternoonQty += Number(line.outstanding_qty) || 0; }
       if (line.line_status === 'awaiting_next_day') current.totalAwaitingNextDay++;
       if (line.line_status === 'awaiting_scheduled') current.totalAwaitingScheduled++;
-      if (['awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && line.scheduled_issue_date && String(line.scheduled_issue_date) <= bangkokDate(0)) current.totalDueToday++;
+      if (['awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && line.scheduled_issue_date && String(line.scheduled_issue_date) <= bangkokDate(0)) { current.totalDueToday++; current.totalDueTodayQty += Number(line.outstanding_qty) || 0; }
       if (['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && line.scheduled_issue_date) {
         const scheduled = String(line.scheduled_issue_date);
         if (!current.nextScheduledIssueDate || scheduled < current.nextScheduledIssueDate) current.nextScheduledIssueDate = scheduled;
@@ -148,7 +150,7 @@ async function attachRequestTotals(headers: any[], ward?: string) {
   const totalsByRequestId = await fetchLineTotalsByRequestId(ward);
   return headers.map((h) => ({
     ...h,
-    ...(totalsByRequestId.get(h.requestId) || { totalRequested: 0, totalCounted: 0, totalIssued: 0, totalOutstanding: 0, totalReadyReceipt: 0, totalAwaitingAfternoon: 0, totalAwaitingNextDay: 0, totalAwaitingScheduled: 0, totalDueToday: 0, nextScheduledIssueDate: null, overdueScheduledCount: 0 }),
+    ...(totalsByRequestId.get(h.requestId) || { totalRequested: 0, totalCounted: 0, totalIssued: 0, totalOutstanding: 0, totalReadyReceipt: 0, totalAwaitingAfternoon: 0, totalAwaitingNextDay: 0, totalAwaitingScheduled: 0, totalDueToday: 0, totalAwaitingAfternoonQty: 0, totalDueTodayQty: 0, nextScheduledIssueDate: null, overdueScheduledCount: 0 }),
   }));
 }
 
