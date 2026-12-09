@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.09.03",
-  "updatedAt": "2026-12-09T17:00:00+07:00",
-  "changes": "Central sterile can adjust requested quantities with reasons and add counted items while receiving"
+  "version": "2026.12.09.04",
+  "updatedAt": "2026-12-09T18:30:00+07:00",
+  "changes": "Central sterile work queues split into afternoon due, due today, and ready for ward handover"
 }
