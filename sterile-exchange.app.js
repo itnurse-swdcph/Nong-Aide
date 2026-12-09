@@ -259,11 +259,10 @@ function toast(icon, title) {
 }
 function num(v) { const n = Number(v); return isNaN(n) ? 0 : n; }
 function localDateISO(offsetDays = 0) {
-  const d = new Date();
-  d.setHours(12, 0, 0, 0);
-  d.setDate(d.getDate() + offsetDays);
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const get = type => Number(parts.find(p => p.type === type)?.value || 0);
+  const d = new Date(Date.UTC(get('year'), get('month') - 1, get('day') + offsetDays));
+  return d.toISOString().slice(0, 10);
 }
 function displayScheduleDate(value) {
   return value ? fmtDate(value) : '-';
@@ -696,6 +695,7 @@ openModal(`ใบเบิก ${detail.header.requestNo}`, `${detail.header.ward
       <thead><tr><th>รายการ</th><th>ยกมา</th><th>ส่งแลก</th><th>ขอเบิก</th><th>นับได้</th><th>จ่าย</th><th>คงค้าง</th><th>หมายเหตุ</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table></div>
+    ${detail.scheduleHistory?.length ? `<h4 style="margin:16px 0 8px;">ประวัติการกำหนด/เปลี่ยนวันจ่าย</h4><div class="table-wrap"><table><thead><tr><th>วันเวลา</th><th>รายการที่</th><th>กำหนดเดิม</th><th>กำหนดใหม่</th><th>ผู้เปลี่ยน</th><th>หมายเหตุ</th></tr></thead><tbody>${detail.scheduleHistory.map(x => `<tr><td>${fmtDateTime(x.createdAt)}</td><td>${x.lineNo}</td><td>${escapeHtml(x.fromScheduleType || '-')} ${x.fromScheduledDate ? ' • '+fmtDate(x.fromScheduledDate) : ''}</td><td>${escapeHtml(x.toScheduleType || '-')} ${x.toScheduledDate ? ' • '+fmtDate(x.toScheduledDate) : ''}</td><td>${escapeHtml(x.changedBy || '-')}</td><td>${escapeHtml(x.note || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
   `);
 }
 
@@ -867,7 +867,7 @@ async function openAdminWorkModal(requestId) {
       <td>${l.requestedQty}</td>
       <td><input type="number" min="0" class="qty-input" id="cnt_${l.lineNo}" value="${l.countedQty !== '' && l.countedQty !== undefined ? l.countedQty : l.requestedQty}" ${isCounting ? '' : 'disabled'}></td>
       <td><input type="number" min="0" class="qty-input" id="iss_${l.lineNo}" value="${l.issuedQty !== null && l.issuedQty !== undefined && l.issuedQty !== '' ? l.issuedQty : (isCounting ? '' : l.countedQty || 0)}" ${isCounting ? 'disabled' : ''}></td>
-      ${isCounting ? '' : `<td><select class="note-input" id="sched_${l.lineNo}" onchange="toggleScheduleDate(${l.lineNo})">
+      ${isCounting ? '' : `<td><select class="note-input" id="sched_${l.lineNo}" data-initial-type="${escapeHtml(scheduleType)}" data-initial-date="${escapeHtml(l.scheduledIssueDate || '')}" onchange="toggleScheduleDate(${l.lineNo}, true)">
         <option value="afternoon" ${scheduleType === 'afternoon' ? 'selected' : ''}>รอจ่ายรอบบ่ายวันนี้</option>
         <option value="next_day" ${scheduleType === 'next_day' ? 'selected' : ''}>รอจ่ายวันถัดไป</option>
         <option value="scheduled" ${scheduleType === 'scheduled' ? 'selected' : ''}>กำหนดวันจ่ายเอง</option>
@@ -894,10 +894,16 @@ async function openAdminWorkModal(requestId) {
     `, buttons);
 }
 
-function toggleScheduleDate(lineNo) {
-  const type = document.getElementById('sched_' + lineNo)?.value;
+function toggleScheduleDate(lineNo, changed = false) {
+  const select = document.getElementById('sched_' + lineNo);
+  const type = select?.value;
   const dateInput = document.getElementById('sdate_' + lineNo);
-  if (dateInput) dateInput.style.display = type === 'scheduled' ? '' : 'none';
+  if (changed && select) select.dataset.changed = 'true';
+  if (dateInput) {
+    dateInput.style.display = type === 'scheduled' ? '' : 'none';
+    if (changed && type === 'next_day') dateInput.value = localDateISO(1);
+    if (changed && type === 'afternoon') dateInput.value = localDateISO(0);
+  }
 }
 
 async function adminSaveCount(requestId) {
@@ -932,7 +938,13 @@ async function adminSaveIssue(requestId) {
       requestedQty: undefined,
       issuedQty: num(document.getElementById('iss_' + lineNo).value),
       issueScheduleType: document.getElementById('sched_' + lineNo)?.value || 'afternoon',
-      scheduledIssueDate: document.getElementById('sched_' + lineNo)?.value === 'scheduled' ? document.getElementById('sdate_' + lineNo)?.value : (document.getElementById('sched_' + lineNo)?.value === 'next_day' ? localDateISO(1) : localDateISO(0)),
+      scheduledIssueDate: (() => {
+        const el = document.getElementById('sched_' + lineNo);
+        const type = el?.value || 'afternoon';
+        if (type === 'scheduled') return document.getElementById('sdate_' + lineNo)?.value || '';
+        if (el?.dataset.changed === 'true') return type === 'next_day' ? localDateISO(1) : localDateISO(0);
+        return el?.dataset.initialDate || (type === 'next_day' ? localDateISO(1) : localDateISO(0));
+      })(),
       scheduleNote: document.getElementById('snote_' + lineNo)?.value.trim() || '',
       adminNote: document.getElementById('anote_' + lineNo).value.trim()
     };
