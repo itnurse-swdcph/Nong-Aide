@@ -706,7 +706,7 @@ function openReceiveModal(requestId) {
     const rowsHtml = readyLines.map(l => `
       <tr><td>${escapeHtml(l.itemName)}</td><td>${l.requestedQty}</td><td>${l.countedQty || 0}</td>
       <td>${l.issuedQty || 0}</td><td>${l.outstandingQty || 0}</td><td>${escapeHtml(l.wardNote || '')}${l.adminNote ? '<div><b>จ่ายกลาง:</b> '+escapeHtml(l.adminNote)+'</div>' : ''}</td></tr>`).join('');
-    openModal(`ตรวจสอบและรับของ — ${detail.header.requestNo}`, detail.header.status === 'awaiting_afternoon' ? 'รับเฉพาะรายการที่จ่ายครบแล้ว ส่วนรายการรอจ่ายรอบบ่ายยังอยู่ในใบเบิกเดิม' : 'ตรวจสอบรายการให้ครบก่อนลงชื่อผู้รับ', `
+    openModal(`ตรวจสอบและรับของ — ${detail.header.requestNo}`, ['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(detail.header.status) ? 'รับเฉพาะรายการที่จ่ายครบแล้ว ส่วนรายการที่ยังค้างจ่ายจะอยู่ในใบเบิกเดิมตามวันที่กำหนด' : 'ตรวจสอบรายการให้ครบก่อนลงชื่อผู้รับ', `
       <div class="table-wrap"><table>
         <thead><tr><th>รายการ</th><th>ขอเบิก</th><th>นับได้</th><th>จ่าย</th><th>คงค้าง</th><th>หมายเหตุ</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
@@ -727,7 +727,7 @@ async function confirmReceipt(requestId) {
   try {
     const saved = await callApi('confirmWardReceipt', { requestId, receiverName });
     closeModal();
-    toast('success', saved.status === 'awaiting_afternoon' ? 'รับรายการที่จ่ายครบแล้ว ส่วนที่เหลือยังรอจ่ายรอบบ่าย' : 'รับของและปิดงานเรียบร้อยแล้ว');
+    toast('success', ['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(saved.status) ? 'รับรายการที่จ่ายครบแล้ว ส่วนที่เหลือยังอยู่ในคิวจ่ายตามกำหนด' : 'รับของและปิดงานเรียบร้อยแล้ว');
     await loadUserWorkspace();
     if (saved.status === 'completed') {
       const choice = await Swal.fire({ icon: 'success', title: 'ปิดงานเรียบร้อย', showCancelButton: true, confirmButtonText: 'พิมพ์ใบสรุป', cancelButtonText: 'ปิด' });
@@ -796,9 +796,9 @@ function renderAdminAll() {
 
   document.getElementById('adminProcessingBody').innerHTML = processing.length ? processing.map(r => `
 <tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
-    <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}</td><td>${r.totalRequested}</td>
+    <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}${(r.totalAwaitingAfternoon || r.totalAwaitingNextDay || r.totalAwaitingScheduled) ? `<div style="font-size:.72rem;color:var(--muted);margin-top:4px;">ค้างจ่าย ${(r.totalAwaitingAfternoon||0)+(r.totalAwaitingNextDay||0)+(r.totalAwaitingScheduled||0)} รายการ${r.nextScheduledIssueDate ? ' • กำหนด '+fmtDate(r.nextScheduledIssueDate) : ''}${r.overdueScheduledCount ? ' • เกินกำหนด '+r.overdueScheduledCount : ''}</div>` : ''}</td><td>${r.totalRequested}</td>
     <td><button class="table-btn primary" onclick="openAdminWorkModal('${r.requestId}')"><i class="fas fa-clipboard-check"></i> จัดการ</button>
-      ${r.status === 'awaiting_afternoon' ? `<button class="table-btn secondary" onclick="adminCancelRequestUI('${r.requestId}','afternoon')"><i class="fas fa-ban"></i> ยกเลิกรายการรอบบ่าย</button>` : ''}
+      ${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(r.status) ? `<button class="table-btn secondary" onclick="adminCancelRequestUI('${r.requestId}','pending')"><i class="fas fa-ban"></i> ยกเลิกรายการค้างจ่าย</button>` : ''}
       ${Number(r.totalIssued || 0) === 0 ? `<button class="table-btn" style="background:#c44f4f;color:#fff" onclick="adminCancelRequestUI('${r.requestId}','all')"><i class="fas fa-trash"></i> ยกเลิกทั้งใบ</button>` : ''}</td></tr>`
   ).join('') : `<tr class="empty-row"><td colspan="7">ไม่มีงานที่กำลังดำเนินการ</td></tr>`;
 
@@ -817,8 +817,8 @@ function renderAdminAll() {
 }
 
 async function adminCancelRequestUI(requestId, scope) {
-  const title = scope === 'all' ? 'ยืนยันยกเลิกทั้งใบเบิก' : 'ยืนยันยกเลิกรายการรอจ่ายรอบบ่าย';
-  const text = scope === 'all' ? 'ทำได้เมื่อยังไม่มีรายการใดจ่ายของออกไปแล้ว' : 'จะยกเลิกเฉพาะรายการที่ยังรอจ่ายรอบบ่าย รายการที่จ่ายครบแล้วจะยังให้หน่วยงานรับของได้';
+  const title = scope === 'all' ? 'ยืนยันยกเลิกทั้งใบเบิก' : 'ยืนยันยกเลิกรายการค้างจ่าย';
+  const text = scope === 'all' ? 'ทำได้เมื่อยังไม่มีรายการใดจ่ายของออกไปแล้ว' : 'จะยกเลิกเฉพาะรายการที่ยังไม่จ่ายครบ ไม่กระทบรายการที่จ่ายครบและรอหน่วยงานรับของ';
   const result = await Swal.fire({ title, text, input: 'textarea', inputLabel: 'เหตุผลการยกเลิก', inputPlaceholder: 'ระบุเหตุผล...', showCancelButton: true, confirmButtonText: 'ยืนยันยกเลิก', cancelButtonText: 'กลับ', confirmButtonColor: '#c44f4f', inputValidator: v => v && v.trim() ? undefined : 'กรุณาระบุเหตุผลการยกเลิก' });
   if (!result.isConfirmed) return;
   try {
