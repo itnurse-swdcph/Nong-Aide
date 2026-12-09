@@ -810,6 +810,8 @@ async function loadAdminWorkspace() {
 function renderAdminAll() {
   const queue = adminRequests.filter(r => r.status === 'submitted');
   const processing = adminRequests.filter(r => ['received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled', 'awaiting_ward_response'].includes(r.status)).sort((a,b) => String(a.nextScheduledIssueDate || '9999-99-99').localeCompare(String(b.nextScheduledIssueDate || '9999-99-99')));
+  const dueAfternoon = adminRequests.filter(r => Number(r.totalAwaitingAfternoon || 0) > 0);
+  const dueToday = adminRequests.filter(r => Number(r.totalDueToday || 0) > 0);
   const waiting = adminRequests.filter(r => Number(r.totalReadyReceipt || 0) > 0);
 
   document.getElementById('adminQueueMetric').textContent = queue.length;
@@ -829,6 +831,11 @@ function renderAdminAll() {
       ${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(r.status) ? `<button class="table-btn secondary" onclick="adminCancelRequestUI('${r.requestId}','pending')"><i class="fas fa-ban"></i> ยกเลิกรายการค้างจ่าย</button>` : ''}
       ${Number(r.totalIssued || 0) === 0 ? `<button class="table-btn" style="background:#c44f4f;color:#fff" onclick="adminCancelRequestUI('${r.requestId}','all')"><i class="fas fa-trash"></i> ยกเลิกทั้งใบ</button>` : ''}</td></tr>`
   ).join('') : `<tr class="empty-row"><td colspan="7">ไม่มีงานที่กำลังดำเนินการ</td></tr>`;
+
+  const renderDueRows = (rows, countKey, emptyText) => rows.length ? rows.map(r => `
+<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${r[countKey] || 0} รายการ</td><td>${r.totalOutstanding || 0}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}<div style="font-size:.72rem;color:var(--muted)">เวร${escapeHtml(r.shift || '-')}</div></td><td><button class="table-btn primary" onclick="openAdminWorkModal('${r.requestId}')"><i class="fas fa-clipboard-check"></i> เปิดจัดการ/บันทึกยอดจ่าย</button></td></tr>`).join('') : `<tr class="empty-row"><td colspan="6">${emptyText}</td></tr>`;
+  document.getElementById('adminDueAfternoonBody').innerHTML = renderDueRows(dueAfternoon, 'totalAwaitingAfternoon', 'ไม่มีรายการที่ต้องจ่ายรอบบ่ายวันนี้');
+  document.getElementById('adminDueTodayBody').innerHTML = renderDueRows(dueToday, 'totalDueToday', 'ไม่มีรายการครบกำหนดจ่ายวันนี้');
 
   document.getElementById('adminWaitingBody').innerHTML = waiting.length ? waiting.map(r => `
 <tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
