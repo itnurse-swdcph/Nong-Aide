@@ -1,5 +1,5 @@
 {
   "version": "2026.12.09.01",
-  "updatedAt": "2026-12-09T16:00:00+07:00",
-  "changes": "Add per-item scheduled issue dates, next-calendar-day queue and schedule audit history"
+  "updatedAt": "2026-12-09T15:33:00+07:00",
+  "changes": "Per-item issue scheduling, next calendar day (including holidays), and schedule history"
 }
