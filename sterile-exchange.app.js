@@ -699,6 +699,7 @@ openModal(`ใบเบิก ${detail.header.requestNo}`, `${detail.header.ward
       <thead><tr><th>รายการ</th><th>ยกมา</th><th>ส่งแลก</th><th>ขอเบิก</th><th>นับได้</th><th>จ่าย</th><th>คงค้าง</th><th>หมายเหตุ / การตอบกลับ</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table></div>
+    \${detail.editHistory?.length ? \`<h4 style="margin:16px 0 8px;">ประวัติการแก้ไขใบเบิกโดยจ่ายกลาง</h4><div class="table-wrap"><table><thead><tr><th>วันเวลา</th><th>รายการ</th><th>การแก้ไข</th><th>เดิม</th><th>ใหม่</th><th>เหตุผล</th><th>ผู้ดำเนินการ</th></tr></thead><tbody>\${detail.editHistory.map(x => '<tr><td>'+fmtDateTime(x.createdAt)+'</td><td>'+escapeHtml(x.itemName)+'</td><td>'+(x.action==='line_added'?'เพิ่มรายการ':'แก้จำนวนขอเบิก')+'</td><td>'+escapeHtml(x.oldValue||'-')+'</td><td>'+escapeHtml(x.newValue||'-')+'</td><td>'+escapeHtml(x.reason||'-')+'</td><td>'+escapeHtml(x.changedBy||'-')+'</td></tr>').join('')}</tbody></table></div>\` : ''}
     ${detail.scheduleHistory?.length ? `<h4 style="margin:16px 0 8px;">ประวัติการกำหนด/เปลี่ยนวันจ่าย</h4><div class="table-wrap"><table><thead><tr><th>วันเวลา</th><th>รายการที่</th><th>กำหนดเดิม</th><th>กำหนดใหม่</th><th>ผู้เปลี่ยน</th><th>หมายเหตุ</th></tr></thead><tbody>${detail.scheduleHistory.map(x => `<tr><td>${fmtDateTime(x.createdAt)}</td><td>${x.lineNo}</td><td>${escapeHtml(x.fromScheduleType || '-')} ${x.fromScheduledDate ? ' • '+fmtDate(x.fromScheduledDate) : ''}</td><td>${escapeHtml(x.toScheduleType || '-')} ${x.toScheduledDate ? ' • '+fmtDate(x.toScheduledDate) : ''}</td><td>${escapeHtml(x.changedBy || '-')}</td><td>${escapeHtml(x.note || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
   `);
 }
@@ -877,51 +878,16 @@ function adminReceive(requestId) {
   });
 }
 
-async function openAdminWorkModal(requestId) {
-  const detail = await callApi('getRequestDetail', { requestId });
-  const isCounting = detail.header.status === 'received';
-  const pendingStates = ['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'];
-  const workLines = pendingStates.includes(detail.header.status) || detail.header.status === 'awaiting_ward_response'
-    ? detail.lines.filter(l => pendingStates.includes(l.lineStatus) && num(l.outstandingQty) > 0)
-    : detail.lines.filter(l => !['cancelled','completed','issued_waiting_receipt'].includes(l.lineStatus));
-  const rowsHtml = workLines.map(l => {
-    const scheduleType = l.issueScheduleType || 'afternoon';
-    const defaultDate = l.scheduledIssueDate || (scheduleType === 'next_day' ? localDateISO(1) : localDateISO(0));
-    return `
-    <tr data-line="${l.lineNo}">
-      <td>${escapeHtml(l.itemName)}<div style="color:var(--muted);font-size:.72rem;">${escapeHtml(l.unit)}</div></td>
-      <td>${l.exchangedQty}</td>
-      <td>${l.requestedQty}</td>
-      <td><input type="number" min="0" class="qty-input" id="cnt_${l.lineNo}" value="${l.countedQty !== '' && l.countedQty !== undefined ? l.countedQty : l.requestedQty}" ${isCounting ? '' : 'disabled'}></td>
-      <td><input type="number" min="0" class="qty-input" id="iss_${l.lineNo}" value="${l.issuedQty !== null && l.issuedQty !== undefined && l.issuedQty !== '' ? l.issuedQty : (isCounting ? '' : l.countedQty || 0)}" ${isCounting ? 'disabled' : ''}></td>
-      ${isCounting ? '' : `<td><select class="note-input" id="sched_${l.lineNo}" data-initial-type="${escapeHtml(scheduleType)}" data-initial-date="${escapeHtml(l.scheduledIssueDate || '')}" onchange="toggleScheduleDate(${l.lineNo}, true)">
-        <option value="afternoon" ${scheduleType === 'afternoon' ? 'selected' : ''}>รอจ่ายรอบบ่ายวันนี้</option>
-        <option value="next_day" ${scheduleType === 'next_day' ? 'selected' : ''}>รอจ่ายวันถัดไป</option>
-        <option value="scheduled" ${scheduleType === 'scheduled' ? 'selected' : ''}>กำหนดวันจ่ายเอง</option>
-        <option value="unavailable">ไม่มีในคลัง — รอหน่วยงานตอบกลับ</option>
-      </select><input type="date" class="note-input" id="sdate_${l.lineNo}" value="${defaultDate}" style="margin-top:4px;${scheduleType === 'scheduled' ? '' : 'display:none'}" min="${localDateISO(0)}"></td>`}
-      <td><input type="text" class="note-input" id="anote_${l.lineNo}" value="${escapeHtml(l.adminNote || l.wardNote || '')}" placeholder="หมายเหตุจ่ายกลาง"></td>
-      ${isCounting ? '' : `<td><input type="text" class="note-input" id="snote_${l.lineNo}" value="${escapeHtml(l.scheduleNote || '')}" placeholder="เหตุผล/หมายเหตุการกำหนดวัน"></td>`}
-    </tr>`;
-  }).join('');
-
-  const buttons = isCounting
-    ? [{ label: 'บันทึกรายการตอบรับ', cls: 'primary-btn', onClick: () => adminSaveCount(requestId) }]
-    : [{ label: 'บันทึกยอดจ่ายและกำหนดวันจ่าย', cls: 'primary-btn', onClick: () => adminSaveIssue(requestId) }];
-
-  openModal(`จัดการใบเบิก — ${detail.header.requestNo}`,
-`${detail.header.ward} • วันที่ใบเบิก ${fmtDate(detail.header.requestDate)} • ทำรายการ ${fmtDateTime(detail.header.submittedAt)} • เวร${detail.header.shift} • ผู้เบิก: ${escapeHtml(detail.header.requesterName)}`,
-    `<p style="margin-bottom:10px;">สถานะปัจจุบัน: ${statusTag(detail.header.status)}</p>
-     ${pendingStates.includes(detail.header.status) ? '<p style="color:#64748b;margin:0 0 10px;">กำหนดวันจ่ายได้แยกเป็นรายรายการ • วันถัดไปนับตามปฏิทิน แม้ตรงวันหยุด</p>' : ''}
-     ${!workLines.length ? '<p>ไม่มีรายการค้างจ่ายในใบเบิกนี้</p>' : ''}
-     <div class="table-wrap"><table>
-       <thead><tr><th>รายการ</th><th>ส่งแลก</th><th>ขอเบิก</th><th>นับได้ ${isCounting ? '' : '(บันทึกแล้ว)'}</th><th>จ่ายสะสม</th>${isCounting ? '' : '<th>กำหนดจ่าย</th>'}<th>หมายเหตุจ่ายกลาง</th>${isCounting ? '' : '<th>หมายเหตุกำหนดวัน</th>'}</tr></thead>
-       <tbody>${rowsHtml}</tbody>
-     </table></div>
-     ${isCounting ? '' : `<div class="field" style="margin-top:16px;max-width:320px;">ชื่อผู้จ่ายของ (ลงชื่อ)<input type="text" id="adminIssuerName" placeholder="ชื่อ-นามสกุล"></div>`}
-    `, buttons);
+let adminAddedLineDrafts=[];
+async function openAdminWorkModal(requestId){
+ const detail=await callApi('getRequestDetail',{requestId}),isCounting=detail.header.status==='received';adminAddedLineDrafts=[];
+ const pendingStates=['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'];
+ const workLines=pendingStates.includes(detail.header.status)||detail.header.status==='awaiting_ward_response'?detail.lines.filter(l=>pendingStates.includes(l.lineStatus)&&num(l.outstandingQty)>0):detail.lines.filter(l=>!['cancelled','completed','issued_waiting_receipt'].includes(l.lineStatus));
+ const rowsHtml=workLines.map(l=>{const st=l.issueScheduleType||'afternoon',dt=l.scheduledIssueDate||(st==='next_day'?localDateISO(1):localDateISO(0));let row='<tr data-line="'+l.lineNo+'"><td>'+escapeHtml(l.itemName)+(l.isCentralAdded?'<div class="tag tag-awaiting_scheduled" style="display:inline-block;margin-top:4px">จ่ายกลางเพิ่ม</div>':'')+'<div style="color:var(--muted);font-size:.72rem">'+escapeHtml(l.unit)+'</div></td><td>'+l.exchangedQty+'</td>';if(isCounting)row+='<td><input type="number" min="0" class="qty-input" id="req_'+l.lineNo+'" value="'+l.requestedQty+'"></td><td><input type="number" min="0" class="qty-input" id="cnt_'+l.lineNo+'" value="'+(l.countedQty!==''&&l.countedQty!==undefined?l.countedQty:l.requestedQty)+'"></td><td><input type="text" class="note-input" id="editreason_'+l.lineNo+'" placeholder="ระบุเหตุผลเมื่อแก้จำนวน"></td>';else row+='<td>'+l.requestedQty+'</td><td><input type="number" min="0" class="qty-input" id="cnt_'+l.lineNo+'" value="'+(l.countedQty||l.requestedQty)+'" disabled></td><td><input type="number" min="0" class="qty-input" id="iss_'+l.lineNo+'" value="'+(l.issuedQty!==null&&l.issuedQty!==undefined&&l.issuedQty!==''?l.issuedQty:(l.countedQty||0))+'"></td>';if(!isCounting)row+='<td><select class="note-input" id="sched_'+l.lineNo+'" data-initial-type="'+escapeHtml(st)+'" data-initial-date="'+escapeHtml(l.scheduledIssueDate||'')+'" onchange="toggleScheduleDate('+l.lineNo+',true)"><option value="afternoon">รอจ่ายรอบบ่ายวันนี้</option><option value="next_day">รอจ่ายวันถัดไป</option><option value="scheduled">กำหนดวันจ่ายเอง</option><option value="unavailable">ไม่มีในคลัง — รอหน่วยงานตอบกลับ</option></select><input type="date" class="note-input" id="sdate_'+l.lineNo+'" value="'+dt+'" style="margin-top:4px;'+(st==='scheduled'?'':'display:none')+'" min="'+localDateISO(0)+'"></td>';row+='<td><input type="text" class="note-input" id="anote_'+l.lineNo+'" value="'+escapeHtml(l.adminNote||l.wardNote||'')+'" placeholder="หมายเหตุจ่ายกลาง"></td>';if(!isCounting)row+='<td><input type="text" class="note-input" id="snote_'+l.lineNo+'" value="'+escapeHtml(l.scheduleNote||'')+'" placeholder="เหตุผล/หมายเหตุการกำหนดวัน"></td>';return row+'</tr>';}).join('');
+ const buttons=isCounting?[{label:'บันทึกการตรวจนับและปรับปรุงใบเบิก',cls:'primary-btn',onClick:()=>adminSaveCount(requestId)}]:[{label:'บันทึกยอดจ่ายและกำหนดวันจ่าย',cls:'primary-btn',onClick:()=>adminSaveIssue(requestId)}];
+ let body='<p style="margin-bottom:10px">สถานะปัจจุบัน: '+statusTag(detail.header.status)+'</p>';if(isCounting)body+='<p style="color:#64748b;margin:0 0 10px">แก้จำนวนขอเบิกได้โดยระบุเหตุผล และเพิ่มรายการที่จ่ายกลางตรวจนับพบได้ในใบเบิกเลขเดิม</p><button class="table-btn primary" type="button" onclick="addCentralAddedLineDraft()"><i class="fas fa-plus"></i> เพิ่มรายการที่จ่ายกลางนับได้</button>';if(pendingStates.includes(detail.header.status))body+='<p style="color:#64748b;margin:0 0 10px">กำหนดวันจ่ายได้แยกเป็นรายรายการ • วันถัดไปนับตามปฏิทิน แม้ตรงวันหยุด</p>';body+='<div class="table-wrap"><table><thead><tr><th>รายการ</th><th>ส่งแลก</th><th>ขอเบิก'+(isCounting?' (แก้ไขได้)':'')+'</th><th>นับได้</th>'+(isCounting?'<th>เหตุผลการแก้จำนวน</th>':'<th>จ่ายสะสม</th><th>กำหนดจ่าย</th>')+'<th>หมายเหตุจ่ายกลาง</th>'+(isCounting?'':'<th>หมายเหตุกำหนดวัน</th>')+'</tr></thead><tbody id="adminCountRows">'+rowsHtml+'</tbody></table></div>';if(!isCounting)body+='<div class="field" style="margin-top:16px;max-width:320px">ชื่อผู้จ่ายของ (ลงชื่อ)<input type="text" id="adminIssuerName" placeholder="ชื่อ-นามสกุล"></div>';openModal('จัดการใบเบิก — '+detail.header.requestNo,detail.header.ward+' • วันที่ใบเบิก '+fmtDate(detail.header.requestDate)+' • ทำรายการ '+fmtDateTime(detail.header.submittedAt)+' • เวร'+detail.header.shift+' • ผู้เบิก: '+escapeHtml(detail.header.requesterName),body,buttons);
 }
-
+async function addCentralAddedLineDraft(){const active=sterileMasterAdminItems.filter(x=>x.isActive);if(!active.length){Swal.fire('ไม่มีรายการในคลัง','กรุณาตรวจสอบรายการมาตรฐานในคลังจ่ายกลางก่อน','warning');return;}const opts=active.map(x=>'<option value="'+escapeHtml(x.itemId)+'">'+escapeHtml(x.itemName)+' — '+escapeHtml(x.unit)+' ('+escapeHtml(x.mainCategory)+')</option>').join('');const r=await Swal.fire({title:'เพิ่มรายการที่จ่ายกลางตรวจนับพบ',html:'<div style="text-align:left"><label>เลือกรายการเครื่องมือ</label><select id="centralAddedItem" class="swal2-select" style="width:100%;margin:6px 0">'+opts+'</select><label>จำนวนที่นับได้</label><input id="centralAddedQty" type="number" min="1" step="1" class="swal2-input" placeholder="จำนวน"><label>เหตุผล/หมายเหตุการเพิ่มรายการ</label><textarea id="centralAddedReason" class="swal2-textarea" placeholder="เช่น ตรวจนับพบเพิ่มเติมจากรายการที่หน่วยงานส่งมา"></textarea></div>',showCancelButton:true,confirmButtonText:'เพิ่มรายการ',cancelButtonText:'ยกเลิก',preConfirm:()=>{const item=active.find(x=>x.itemId===document.getElementById('centralAddedItem').value),qty=Number(document.getElementById('centralAddedQty').value),reason=document.getElementById('centralAddedReason').value.trim();if(!item||!Number.isInteger(qty)||qty<=0||!reason){Swal.showValidationMessage('กรุณาเลือกรายการ ระบุจำนวนเต็มมากกว่า 0 และเหตุผล');return false;}if(adminAddedLineDrafts.some(x=>x.itemId===item.itemId)){Swal.showValidationMessage('เพิ่มรายการนี้ไว้แล้ว');return false;}return{itemId:item.itemId,itemName:item.itemName,mainCategory:item.mainCategory,unit:item.unit,countedQty:qty,reason};}});if(!r.isConfirmed)return;const x=r.value;adminAddedLineDrafts.push(x);const row=document.createElement('tr');row.dataset.added='true';row.innerHTML='<td>'+escapeHtml(x.itemName)+'<div class="tag tag-awaiting_scheduled" style="display:inline-block;margin-top:4px">จ่ายกลางเพิ่ม</div><div style="font-size:.72rem;color:var(--muted)">'+escapeHtml(x.unit)+'</div></td><td>0</td><td>'+x.countedQty+'</td><td>'+x.countedQty+'</td><td>'+escapeHtml(x.reason)+'</td><td><button class="table-btn secondary" type="button">นำออก</button></td>';row.querySelector('button').onclick=()=>{adminAddedLineDrafts=adminAddedLineDrafts.filter(y=>y.itemId!==x.itemId);row.remove();};document.getElementById('adminCountRows').appendChild(row);}
 function toggleScheduleDate(lineNo, changed = false) {
   const select = document.getElementById('sched_' + lineNo);
   const type = select?.value;
@@ -935,26 +901,7 @@ function toggleScheduleDate(lineNo, changed = false) {
   }
 }
 
-async function adminSaveCount(requestId) {
-  const rows = document.querySelectorAll('#modalRoot [data-line]');
-  const lines = Array.from(rows).map(row => {
-    const lineNo = Number(row.getAttribute('data-line'));
-    return {
-      lineNo,
-      countedQty: num(document.getElementById('cnt_' + lineNo).value),
-      adminNote: document.getElementById('anote_' + lineNo).value.trim()
-    };
-  });
-  try {
-    await callApi('adminRecordCount', { requestId, actorName: currentRole === 'admin' ? 'แอดมิน' : '', lines });
-    toast('success', 'บันทึกรายการตอบรับแล้ว');
-    closeModal();
-    await loadAdminWorkspace();
-    openAdminWorkModal(requestId);
-  } catch (err) {
-    Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
-  }
-}
+async function adminSaveCount(requestId){const rows=document.querySelectorAll('#adminCountRows tr[data-line]');const lines=Array.from(rows).map(row=>{const n=Number(row.dataset.line);return{lineNo:n,requestedQty:num(document.getElementById('req_'+n).value),countedQty:num(document.getElementById('cnt_'+n).value),editReason:document.getElementById('editreason_'+n).value.trim(),adminNote:document.getElementById('anote_'+n).value.trim()};});try{const result=await callApi('adminRecordCount',{requestId,actorName:'จ่ายกลาง',lines,addedLines:adminAddedLineDrafts});toast('success','บันทึกตรวจนับแล้ว เพิ่มรายการ '+(result.addedCount||0)+' รายการ');adminAddedLineDrafts=[];closeModal();await loadAdminWorkspace();openAdminWorkModal(requestId);}catch(err){Swal.fire('เกิดข้อผิดพลาด',err.message,'error');}}
 
 async function adminSaveIssue(requestId) {
   const issuerName = document.getElementById('adminIssuerName').value.trim();
