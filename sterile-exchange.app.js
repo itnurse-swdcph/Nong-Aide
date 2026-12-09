@@ -719,7 +719,7 @@ async function respondUnavailableLineUI(requestId, lineNo, itemName) {
     reason = String(result.value || '').trim();
   }
   try {
-    const result = await callApi('respondUnavailableLine', { requestId, lineNo, decision: choice.isConfirmed ? 'wait' : 'cancel', reason, actorName: currentWard || 'หน่วยงาน' });
+    const result = await callApi('respondUnavailableLine', { requestId, lineNo, decision: choice.isConfirmed ? 'wait' : 'cancel', reason, ward: currentWard, actorName: currentWard || 'หน่วยงาน' });
     toast('success', choice.isConfirmed ? 'บันทึกแล้ว รอรับภายหลังและส่งกลับเข้าคิวจ่ายกลาง' : 'ยกเลิกรายการแล้ว');
     await loadUserWorkspace();
     if (result.requestId) viewRequest(requestId);
