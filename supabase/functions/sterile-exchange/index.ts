@@ -2,7 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const APP_VERSION = "2026.12.09.01";
+const APP_VERSION = "2026.12.22.01";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -188,6 +188,63 @@ async function logStatus(
     action,
     note: note || null,
   });
+}
+
+
+const STERILE_CATEGORIES = ["Set", "เครื่องมือเฉพาะ", "เครื่องมือเฉพาะหน่วยงาน", "เครื่องมือแพ็คแยก"];
+function normalizeSterileName(value: string) {
+  return String(value || "").toLocaleLowerCase("th").normalize("NFKC").replace(/[\s\p{P}\p{S}_]+/gu, "");
+}
+function editSimilarity(a: string, b: string) {
+  if (!a || !b) return 0;
+  const aa = Array.from(a), bb = Array.from(b);
+  let prev = Array.from({ length: bb.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= aa.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= bb.length; j++) cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (aa[i - 1] === bb[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[bb.length] / Math.max(aa.length, bb.length);
+}
+function bigramSimilarity(a: string, b: string) {
+  const grams = (s: string) => { const c = Array.from(s), out = new Set<string>(); if (c.length < 2) return new Set(c); for (let i=0;i<c.length-1;i++) out.add(c[i]+c[i+1]); return out; };
+  const x=grams(a), y=grams(b); if (!x.size || !y.size) return 0;
+  let common=0; for (const g of x) if (y.has(g)) common++;
+  return 2*common/(x.size+y.size);
+}
+function sterileNameScore(a: string, b: string) {
+  const x=normalizeSterileName(a), y=normalizeSterileName(b);
+  return !x || !y ? 0 : Math.max(editSimilarity(x,y), bigramSimilarity(x,y));
+}
+async function getSterileWardOptions() {
+  const { data, error } = await supabase.from("sterile_requests").select("ward").not("ward","is",null);
+  if (error) throw error;
+  return Array.from(new Set((data||[]).map((x:any)=>String(x.ward||"").trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"th"));
+}
+async function checkSterileMasterDuplicates(body: any) {
+  const itemName=String(body.itemName||"").trim(); if(itemName.length<2) throw new Error("กรุณากรอกชื่อรายการอย่างน้อย 2 ตัวอักษร");
+  const normalized=normalizeSterileName(itemName);
+  const {data,error}=await supabase.from("sterile_master").select("id,item_name,main_category,unit,is_active"); if(error) throw error;
+  const all=(data||[]).map((x:any)=>({...x,score:sterileNameScore(normalized,normalizeSterileName(x.item_name))}));
+  const exact=all.filter((x:any)=>normalizeSterileName(x.item_name)===normalized).map((x:any)=>({itemName:x.item_name,mainCategory:x.main_category,unit:x.unit,isActive:x.is_active}));
+  const similar=all.filter((x:any)=>x.score>=0.38&&normalizeSterileName(x.item_name)!==normalized).sort((a:any,b:any)=>b.score-a.score).slice(0,8)
+    .map((x:any)=>({itemId:x.id,itemName:x.item_name,mainCategory:x.main_category,unit:x.unit,isActive:x.is_active,similarity:Math.round(x.score*100)}));
+  return {exact,similar};
+}
+async function submitSterileMasterAddition(body: any) {
+  const ward=String(body.ward||"").trim(), requesterName=String(body.requesterName||"").trim(), itemName=String(body.itemName||"").trim(), mainCategory=String(body.mainCategory||"").trim(), unit=String(body.unit||"").trim();
+  if(!ward||!requesterName||!itemName||!mainCategory||!unit) throw new Error("กรุณากรอกข้อมูลให้ครบทุกช่อง");
+  if(!STERILE_CATEGORIES.includes(mainCategory)) throw new Error("หมวดหมู่ไม่ถูกต้อง");
+  if(itemName.length>160||unit.length>40||requesterName.length>100) throw new Error("ข้อมูลยาวเกินกำหนด");
+  const wards=await getSterileWardOptions(); if(!wards.includes(ward)) throw new Error("ไม่พบหน่วยงานที่เลือก กรุณาเลือกหน่วยงานจากรายการ");
+  const duplicates=await checkSterileMasterDuplicates({itemName});
+  if(duplicates.exact.length) return {status:"duplicate",exact:duplicates.exact,similar:duplicates.similar};
+  if(duplicates.similar.length&&body.confirmedDifferent!==true) return {status:"confirmation_required",similar:duplicates.similar};
+  const {data:created,error:createErr}=await supabase.from("sterile_master").insert({item_name:itemName,main_category:mainCategory,unit,is_active:true}).select("id,item_name,main_category,unit,is_active").single();
+  if(createErr){if(createErr.code==="23505") throw new Error("มีชื่อรายการนี้ในคลังกลางแล้ว กรุณาค้นหาและใช้รายการเดิม");throw createErr;}
+  const {error:logErr}=await supabase.from("sterile_master_add_log").insert({sterile_master_id:created.id,item_name:itemName,main_category:mainCategory,unit,ward,requester_name:requesterName,duplicate_confirmed:duplicates.similar.length>0,similar_items:duplicates.similar});
+  if(logErr) throw logErr;
+  return {status:"created",item:{itemId:created.id,itemName:created.item_name,mainCategory:created.main_category,unit:created.unit},ward,requesterName};
 }
 
 // ---------- Action handlers: READ ----------
@@ -638,6 +695,12 @@ Deno.serve(async (req: Request) => {
       switch (body.action) {
         case "getAppMeta":
           return ok(await getAppMeta());
+        case "getSterileWardOptions":
+          return ok(await getSterileWardOptions());
+        case "checkSterileMasterDuplicates":
+          return ok(await checkSterileMasterDuplicates(body));
+        case "submitSterileMasterAddition":
+          return ok(await submitSterileMasterAddition(body));
         case "getSterileMaster":
           return ok(await getSterileMaster(body.ward));
         case "getSterileMasterAdmin":
