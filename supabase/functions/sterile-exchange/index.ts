@@ -700,7 +700,7 @@ Deno.serve(async (req: Request) => {
         case "checkSterileMasterDuplicates":
           return ok(await checkSterileMasterDuplicates(body));
         case "submitSterileMasterAddition":
-          return ok(await submitSterileMasterAddition(body));
+          return fail("ยังไม่เปิดรับการบันทึกอัตโนมัติ เนื่องจากต้องกำหนดการยืนยันสิทธิ์หน่วยงานก่อน", 403);
         case "getSterileMaster":
           return ok(await getSterileMaster(body.ward));
         case "getSterileMasterAdmin":
