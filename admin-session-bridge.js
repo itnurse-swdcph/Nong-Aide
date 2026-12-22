@@ -5,7 +5,9 @@
     function normalizeAdminSession() {
         try {
             if (ADMIN_ROLES.has(sessionStorage.getItem(ROLE_KEY))) {
-                sessionStorage.setItem(ROLE_KEY, 'admin');
+                if (sessionStorage.getItem(ROLE_KEY) !== 'admin') {
+                    sessionStorage.setItem(ROLE_KEY, 'admin');
+                }
                 return true;
             }
         } catch (error) {}
@@ -21,7 +23,8 @@
                 const params = new URLSearchParams();
                 params.set('role', 'admin');
                 params.set('auth', 'supabase');
-                link.href = `${cleanTarget}?${params.toString()}`;
+                const nextHref = `${cleanTarget}?${params.toString()}`;
+                if (link.getAttribute('href') !== nextHref) link.setAttribute('href', nextHref);
             });
         } catch (error) {}
     }
@@ -47,10 +50,12 @@
             } catch (error) {}
         }, true);
 
+        // Observe structural changes only. Watching href attributes here caused
+        // normalizeAdminNavigation() to retrigger itself indefinitely.
         const observer = new MutationObserver(() => {
             if (normalizeAdminSession()) normalizeAdminNavigation();
         });
-        observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+        observer.observe(document.body, { childList: true, subtree: true });
 
         window.setTimeout(normalizeAdminSession, 100);
         window.setTimeout(normalizeAdminSession, 300);
