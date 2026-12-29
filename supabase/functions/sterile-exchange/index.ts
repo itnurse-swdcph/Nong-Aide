@@ -2,7 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const APP_VERSION = "2026.12.29.11";
+const APP_VERSION = "2026.12.29.13";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
