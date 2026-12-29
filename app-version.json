@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.29.07",
-  "updatedAt": "2026-12-29T12:45:00+07:00",
-  "changes": "Clarified close-request confirmation and preserved already-issued lines for ward receipt"
+  "version": "2026.12.29.08",
+  "updatedAt": "2026-12-29T09:00:00+07:00",
+  "changes": "Rendered all three CSSD due queues; made queue classification exhaustive and mutually exclusive; paginated admin requests and line totals"
 }
