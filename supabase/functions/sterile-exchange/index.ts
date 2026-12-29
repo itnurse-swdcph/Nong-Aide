@@ -590,6 +590,9 @@ async function adminIssueRequest(body: any) {
 
   const now = new Date().toISOString();
   const today = bangkokDate(0);
+  const { error: actorErr } = await supabase.from("sterile_requests")
+    .update({ admin_issuer_name: issuerName || "จ่ายกลาง" }).eq("id", requestId);
+  if (actorErr) throw actorErr;
   let unavailableCount = 0;
   for (const l of lines || []) {
     const { data: sourceLine, error: lineErr } = await supabase.from("sterile_request_lines")
@@ -801,6 +804,70 @@ async function deactivateSterileMaster(body: any) {
   if (error) throw error;
   return { itemId: body.itemId, isActive: false };
 }
+
+async function getSterileReport(body: any) {
+  const startDate = String(body.startDate || "");
+  const endDate = String(body.endDate || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) throw new Error("กรุณาระบุช่วงวันที่ให้ถูกต้อง");
+  const startAt = new Date(`${startDate}T00:00:00+07:00`).toISOString();
+  const endExclusive = new Date(new Date(`${endDate}T00:00:00+07:00`).getTime() + 86400000).toISOString();
+  const fetchAll = async (table: string, select: string, dateColumn: string) => {
+    const rows: any[] = []; let from = 0; const pageSize = 500;
+    for (;;) {
+      const { data, error } = await supabase.from(table).select(select).gte(dateColumn, startAt).lt(dateColumn, endExclusive).order(dateColumn,{ascending:true}).range(from,from+pageSize-1);
+      if (error) throw error; rows.push(...(data||[])); if (!data || data.length < pageSize) break; from += pageSize;
+    }
+    return rows;
+  };
+  const [events,cancelledLines] = await Promise.all([
+    fetchAll("sterile_issue_events","*","issued_at"),
+    fetchAll("sterile_request_lines","id, request_id, line_no, item_name, main_category, unit, requested_qty, issued_qty, outstanding_qty, cancelled_at, cancelled_by, cancel_reason, sterile_requests!inner(request_no, ward, request_date)","cancelled_at")
+  ]);
+  const lineIds=Array.from(new Set([...events.map((x:any)=>x.line_id),...cancelledLines.map((x:any)=>x.id)]));
+  const lineMap=new Map<string,any>();
+  for(let offset=0;offset<lineIds.length;offset+=200){
+    const ids=lineIds.slice(offset,offset+200);
+    const {data,error}=await supabase.from("sterile_request_lines")
+      .select("id, request_id, line_no, item_name, main_category, unit, requested_qty, issued_qty, outstanding_qty, cancelled_at, cancelled_by, cancel_reason, sterile_requests!inner(request_no, ward, request_date)")
+      .in("id",ids);
+    if(error)throw error; for(const row of data||[])lineMap.set(row.id,row);
+  }
+  const grouped=new Map<string,any>();
+  for(const event of events){
+    const line=lineMap.get(event.line_id),header=line?.sterile_requests||{},key=event.line_id;
+    if(!grouped.has(key))grouped.set(key,{
+      requestId:event.request_id,lineId:event.line_id,requestNo:event.request_no||header.request_no||"",lineNo:event.line_no,
+      ward:event.ward||header.ward||"",requestDate:header.request_date||"",itemName:event.item_name||line?.item_name||"",
+      mainCategory:event.main_category||line?.main_category||"",unit:event.unit||line?.unit||"",
+      requestedQty:Number(line?.requested_qty??0),issuedQty:0,outstandingQty:Number(line?.outstanding_qty??0),
+      cancelledQty:0,issueDates:[],issuers:[],cancelledAt:null,cancelReason:""
+    });
+    const row=grouped.get(key);row.issuedQty+=Number(event.issued_qty)||0;row.issueDates.push(event.issued_at);
+    if(event.issuer_name&&!row.issuers.includes(event.issuer_name))row.issuers.push(event.issuer_name);
+  }
+  for(const cancelled of cancelledLines){
+    const header=cancelled.sterile_requests||{},key=cancelled.id;
+    let row=grouped.get(key);
+    if(!row){row={
+      requestId:cancelled.request_id,lineId:cancelled.id,requestNo:header.request_no||"",lineNo:cancelled.line_no,
+      ward:header.ward||"",requestDate:header.request_date||"",itemName:cancelled.item_name||"",
+      mainCategory:cancelled.main_category||"",unit:cancelled.unit||"",requestedQty:Number(cancelled.requested_qty)||0,
+      issuedQty:0,outstandingQty:Number(cancelled.outstanding_qty)||0,cancelledQty:0,issueDates:[],issuers:[],
+      cancelledAt:cancelled.cancelled_at,cancelReason:cancelled.cancel_reason||""
+    };grouped.set(key,row);}
+    row.requestedQty=Number(cancelled.requested_qty)||row.requestedQty;
+    row.outstandingQty=Number(cancelled.outstanding_qty)||0;
+    row.cancelledQty=Math.max(row.requestedQty-(Number(cancelled.issued_qty)||0)-row.outstandingQty,0);
+    row.cancelledAt=cancelled.cancelled_at;row.cancelReason=cancelled.cancel_reason||"";
+  }
+  const rows=Array.from(grouped.values()).map((row:any)=>({
+    ...row,issueDates:row.issueDates.sort(),
+    issueDateDisplay:row.issueDates.map((v:string)=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(v))).join(", "),
+    issuerDisplay:row.issuers.join(", ")
+  })).sort((a:any,b:any)=>a.ward.localeCompare(b.ward,"th")||a.itemName.localeCompare(b.itemName,"th"));
+  return {startDate,endDate,rows,issueEventCount:events.length,generatedAt:new Date().toISOString()};
+}
+
 // ---------- Router ----------
 
 Deno.serve(async (req: Request) => {
@@ -835,6 +902,9 @@ Deno.serve(async (req: Request) => {
           return ok(await getWardRequests(body.ward));
         case "getAdminRequests":
           return ok(await getAdminRequests(body.status));
+        case "getSterileReport":
+          if (body.actorWard !== "จ่ายกลาง") return fail("ไม่มีสิทธิ์ดูรายงาน", 403);
+          return ok(await getSterileReport(body));
         case "getRequestDetail":
           return ok(await getRequestDetail(body.requestId));
         case "submitRequest":
