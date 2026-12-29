@@ -1,5 +1,9 @@
 {
-  "version": "2026.12.29.10",
-  "updatedAt": "2026-12-29T10:00:00+07:00",
-  "changes": "Restrict prepare/count/pay queue to received and processing statuses; display dates as Thai dates without time or Today label"
+  "version": "2026.12.29.11",
+  "updatedAt": "2026-12-29T10:50:00+07:00",
+  "changes": [
+    "เพิ่มเมนูรายงานการเบิกจ่ายและส่งออก Excel 4 ชีต",
+    "บันทึกประวัติการจ่ายจริงแยกตามรายการและแต่ละรอบ",
+    "เพิ่มรายงานอัตราการใช้แยกตามหน่วยงานและรายการวัสดุ"
+  ]
 }
