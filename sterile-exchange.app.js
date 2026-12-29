@@ -980,27 +980,46 @@ function exportSterileReport(){
  let lastWard="",rank=0;const wardRank=wardRows.map(x=>{if(x.ward!==lastWard){lastWard=x.ward;rank=0;}rank++;return[rank,x.ward,x.item,x.category,x.unit,x.qty,wardGrand.get(x.ward)?x.qty/wardGrand.get(x.ward):0];});
  const itemRows=Array.from(itemWardMap.values()),itemGrand=new Map();itemRows.forEach(x=>itemGrand.set(x.item,(itemGrand.get(x.item)||0)+x.qty));itemRows.sort((a,b)=>a.item.localeCompare(b.item,"th")||b.qty-a.qty);
  let lastItem="",itemRank=0;const itemRankRows=itemRows.map(x=>{if(x.item!==lastItem){lastItem=x.item;itemRank=0;}itemRank++;return[itemRank,x.item,x.category,x.ward,x.unit,x.qty,itemGrand.get(x.item)?x.qty/itemGrand.get(x.item):0];});
- const usageHeaders=["รูปแบบการจัดอันดับ","อันดับ","หน่วยงาน","รายการวัสดุ","ประเภท","หน่วยนับ","จำนวนจ่ายจริง","สัดส่วนของยอดจ่าย"];
- const usageRows=[
-  ...wardRank.map(r=>["รายการต่อหน่วยงาน",r[0],r[1],r[2],r[3],r[4],r[5],r[6]]),
-  ...itemRankRows.map(r=>["หน่วยงานต่อรายการ",r[0],r[3],r[1],r[2],r[4],r[5],r[6]])
+ const usageCols=[{wch:10},{wch:28},{wch:38},{wch:25},{wch:14},{wch:17},{wch:23}];
+ const usageHeader=3,usageDataStart=4;
+ const wardUsageData=[
+  ["อัตราการใช้วัสดุแยกตามหน่วยงาน"],[period],[],
+  ["อันดับ","หน่วยงาน","รายการวัสดุ","ประเภท","หน่วยนับ","จำนวนจ่ายจริง","สัดส่วนของยอดจ่าย"],
+  ...wardRank.map(r=>[r[0],r[1],r[2],r[3],r[4],r[5],r[6]])
  ];
- const usageData=[["อัตราการใช้และปริมาณจ่ายแยกตามหน่วยงาน"],[period],[],usageHeaders,...usageRows];
- const usageHeader=3,usageDataStart=4,usageEnd=usageData.length-1;
- const usage=XLSX.utils.aoa_to_sheet(usageData);
- usage["!cols"]=[{wch:24},{wch:10},{wch:25},{wch:38},{wch:25},{wch:14},{wch:17},{wch:23}];
- styleTitle(usage,7,0,1);
- styleTable(usage,[usageHeader],usageDataStart,usageEnd,7,[1,6],[7]);
- setFilter(usage,usageHeader,usageEnd,7);
- usage["!rows"]=usage["!rows"]||[];
- usage["!rows"][usageHeader]={hpt:34};
- for(let r=usageDataStart;r<=usageEnd;r++){
-  for(let c=0;c<=7;c++){
+ const wardUsage=XLSX.utils.aoa_to_sheet(wardUsageData);
+ wardUsage["!cols"]=usageCols;
+ styleTitle(wardUsage,6,0,1);
+ styleTable(wardUsage,[usageHeader],usageDataStart,wardUsageData.length-1,6,[0,5],[6]);
+ setFilter(wardUsage,usageHeader,wardUsageData.length-1,6);
+ wardUsage["!rows"]=wardUsage["!rows"]||[];
+ wardUsage["!rows"][usageHeader]={hpt:34};
+ for(let r=usageDataStart;r<wardUsageData.length;r++){
+  for(let c=0;c<=6;c++){
    const a=XLSX.utils.encode_cell({r,c});
-   if(usage[a])usage[a].s=Object.assign({},usage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-usageDataStart)%2?pale:white}}});
+   if(wardUsage[a])wardUsage[a].s=Object.assign({},wardUsage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-usageDataStart)%2?pale:white}}});
   }
  }
- XLSX.utils.book_append_sheet(wb,usage,"อัตราการใช้");
+ XLSX.utils.book_append_sheet(wb,wardUsage,"อัตราการใช้-หน่วยงาน");
+ const itemUsageData=[
+  ["อัตราการใช้วัสดุแยกตามรายการ"],[period],[],
+  ["อันดับ","รายการวัสดุ","ประเภท","หน่วยงาน","หน่วยนับ","จำนวนจ่ายจริง","สัดส่วนของยอดจ่าย"],
+  ...itemRankRows.map(r=>[r[0],r[1],r[2],r[3],r[4],r[5],r[6]])
+ ];
+ const itemUsage=XLSX.utils.aoa_to_sheet(itemUsageData);
+ itemUsage["!cols"]=[{wch:10},{wch:38},{wch:25},{wch:28},{wch:14},{wch:17},{wch:23}];
+ styleTitle(itemUsage,6,0,1);
+ styleTable(itemUsage,[usageHeader],usageDataStart,itemUsageData.length-1,6,[0,5],[6]);
+ setFilter(itemUsage,usageHeader,itemUsageData.length-1,6);
+ itemUsage["!rows"]=itemUsage["!rows"]||[];
+ itemUsage["!rows"][usageHeader]={hpt:34};
+ for(let r=usageDataStart;r<itemUsageData.length;r++){
+  for(let c=0;c<=6;c++){
+   const a=XLSX.utils.encode_cell({r,c});
+   if(itemUsage[a])itemUsage[a].s=Object.assign({},itemUsage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-usageDataStart)%2?pale:white}}});
+  }
+ }
+ XLSX.utils.book_append_sheet(wb,itemUsage,"อัตราการใช้-รายการ");
  wb.Props={Title:"รายงานการเบิกจ่ายวัสดุปราศจากเชื้อ",Subject:period,Author:"Nursing Informatics System"};
  XLSX.writeFile(wb,"รายงานการเบิกจ่ายวัสดุปราศจากเชื้อ_"+sterileReportData.startDate+"_ถึง_"+sterileReportData.endDate+".xlsx",{cellStyles:true});
 }
