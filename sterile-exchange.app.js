@@ -818,6 +818,19 @@ function renderAdminAll() {
   document.getElementById('adminQueueMetric').textContent = queue.length;
   document.getElementById('adminProcMetric').textContent = processing.length;
 
+  // Sidebar badges count distinct pending request headers in each queue.
+  const menuCounts = {
+    adminQueueMenuCount: queue.length,
+    adminProcessingMenuCount: processing.length,
+    adminDueAfternoonMenuCount: dueAfternoon.length,
+    adminDueTodayMenuCount: dueToday.length,
+    adminBacklogMenuCount: dueBacklog.length
+  };
+  Object.entries(menuCounts).forEach(([id, count]) => {
+    const badge = document.getElementById(id);
+    if (badge) badge.textContent = String(count);
+  });
+
   document.getElementById('adminQueueBody').innerHTML = queue.length ? queue.map(r => `
 <tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
     <td>${escapeHtml(r.shift)}</td><td>${escapeHtml(r.requesterName)}</td><td>${r.totalRequested}</td>
