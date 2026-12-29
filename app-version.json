@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.09.04",
-  "updatedAt": "2026-12-09T18:30:00+07:00",
-  "changes": "Central sterile work queues split into afternoon due, due today, and ready for ward handover"
+  "version": "2026.12.29.01",
+  "updatedAt": "2026-12-29T09:00:00+07:00",
+  "changes": "Fix sterile exchange count edits and central-added lines; unavailable items are cancelled and close outstanding balances without ward response; Thai UTF-8/cache refresh"
 }
