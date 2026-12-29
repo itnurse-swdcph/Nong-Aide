@@ -31,3 +31,5 @@ create trigger sterile_request_lines_issue_event after update of issued_qty on p
 for each row when(coalesce(new.issued_qty,0)>coalesce(old.issued_qty,0)) execute function public.log_sterile_issue_event();
 revoke all on function public.log_sterile_issue_event() from public,anon,authenticated;
 grant execute on function public.log_sterile_issue_event() to service_role;
+
+grant usage, select on sequence public.sterile_issue_events_id_seq to service_role;
