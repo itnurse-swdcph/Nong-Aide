@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.29.02",
-  "updatedAt": "2026-12-29T09:30:00+07:00",
-  "changes": "Complete sterile CSSD receive/count/issue workflow; no-stock quantities close without ward response; audit count edits and central-added lines; UTF-8 refresh"
+  "version": "2026.12.29.03",
+  "updatedAt": "2026-12-29T09:45:00+07:00",
+  "changes": "CSSD workflow complete: quantity edits and central-added items audited, partial no-stock cancellations supported, no ward-response hold, correct schedule selection, UTF-8 cache refresh"
 }
