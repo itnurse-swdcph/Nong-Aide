@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.29.01",
-  "updatedAt": "2026-12-29T09:00:00+07:00",
-  "changes": "Fix sterile exchange count edits and central-added lines; unavailable items are cancelled and close outstanding balances without ward response; Thai UTF-8/cache refresh"
+  "version": "2026.12.29.02",
+  "updatedAt": "2026-12-29T09:30:00+07:00",
+  "changes": "Complete sterile CSSD receive/count/issue workflow; no-stock quantities close without ward response; audit count edits and central-added lines; UTF-8 refresh"
 }
