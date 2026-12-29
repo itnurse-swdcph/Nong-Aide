@@ -571,9 +571,14 @@ function saveDraftLine() {
   if (!isCustom && !item) return toast('warning', 'กรุณาค้นหาและเลือกรายการวัสดุก่อน');
   const customName = isCustom ? document.getElementById('customMasterItemName').value.trim() : '';
   if (isCustom && !customName) return toast('warning', 'กรุณาระบุชื่อรายการ');
-  const exchangedQty = num(document.getElementById('builderExchangedQty').value);
-  const requestedQty = num(document.getElementById('builderRequestedQty').value);
+  const exchangedRaw = document.getElementById('builderExchangedQty').value;
+  const requestedRaw = document.getElementById('builderRequestedQty').value;
+  const exchangedQty = Number(exchangedRaw);
+  const requestedQty = Number(requestedRaw);
   const wardNote = document.getElementById('builderWardNote').value.trim();
+  if (!Number.isInteger(exchangedQty) || exchangedQty < 0 || !Number.isInteger(requestedQty) || requestedQty < 0) {
+    return toast('warning', 'จำนวนส่งแลกและจำนวนขอเบิกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป');
+  }
   if (exchangedQty <= 0 && requestedQty <= 0) return toast('warning', 'กรุณากรอกจำนวนส่งแลกหรือขอเบิก');
   const line = isCustom
     ? { itemName: customName, mainCategory: 'รายการเฉพาะหน่วยงาน', unit: '-', carriedQty: 0, exchangedQty, requestedQty, wardNote }
@@ -662,6 +667,9 @@ async function submitRequest(event) {
   if (!requestDate || !shift || !requesterName) { toast('warning', 'กรุณากรอกข้อมูลให้ครบ'); return; }
   const lines = collectRequestLines();
   if (!lines.length) { toast('warning', 'กรุณากรอกจำนวนอย่างน้อย 1 รายการ'); return; }
+  if (lines.some(l => !Number.isInteger(Number(l.exchangedQty)) || Number(l.exchangedQty) < 0 || !Number.isInteger(Number(l.requestedQty)) || Number(l.requestedQty) < 0)) {
+    toast('warning', 'พบจำนวนส่งแลกหรือขอเบิกที่ไม่ใช่จำนวนเต็ม กรุณาแก้ไขก่อนส่งใบเบิก'); return;
+  }
 
   const btn = document.getElementById('submitReqBtn');
   btn.disabled = true;
@@ -1033,7 +1041,7 @@ async function openAdminWorkModal(requestId){
  const detail=await callApi('getRequestDetail',{requestId}),isCounting=detail.header.status==='received';adminAddedLineDrafts=[];
  const pendingStates=['awaiting_afternoon','awaiting_next_day','awaiting_scheduled','awaiting_ward_response'];
  const workLines=pendingStates.includes(detail.header.status)||detail.header.status==='awaiting_ward_response'?detail.lines.filter(l=>pendingStates.includes(l.lineStatus)&&num(l.outstandingQty)>0):detail.lines.filter(l=>!['cancelled','completed','issued_waiting_receipt'].includes(l.lineStatus));
- const rowsHtml=workLines.map(l=>{const st=l.issueScheduleType||'afternoon',dt=l.scheduledIssueDate||(st==='next_day'?localDateISO(1):localDateISO(0));let row='<tr data-line="'+l.lineNo+'"><td>'+escapeHtml(l.itemName)+(l.isCentralAdded?'<div class="tag tag-awaiting_scheduled" style="display:inline-block;margin-top:4px">จ่ายกลางเพิ่ม</div>':'')+'<div style="color:var(--muted);font-size:.72rem">'+escapeHtml(l.unit)+'</div></td><td>'+l.exchangedQty+'</td>';if(isCounting)row+='<td><input type="number" min="0" class="qty-input" id="req_'+l.lineNo+'" value="'+l.requestedQty+'"></td><td><input type="number" min="0" class="qty-input" id="cnt_'+l.lineNo+'" value="'+(l.countedQty!==''&&l.countedQty!==undefined?l.countedQty:l.requestedQty)+'"></td><td><input type="text" class="note-input" id="editreason_'+l.lineNo+'" placeholder="ระบุเหตุผลเมื่อแก้จำนวน"></td>';else row+='<td>'+l.requestedQty+'</td><td><input type="number" min="0" class="qty-input" id="cnt_'+l.lineNo+'" value="'+(l.countedQty||l.requestedQty)+'" disabled></td><td><input type="number" min="0" class="qty-input" id="iss_'+l.lineNo+'" value="'+(l.issuedQty!==null&&l.issuedQty!==undefined&&l.issuedQty!==''?l.issuedQty:(l.countedQty||0))+'"></td>';if(!isCounting)row+='<td><select class="note-input" id="sched_'+l.lineNo+'" data-initial-type="'+escapeHtml(st)+'" data-initial-date="'+escapeHtml(l.scheduledIssueDate||'')+'" onchange="toggleScheduleDate('+l.lineNo+',true)"><option value="afternoon" '+(st==='afternoon'?'selected':'')+'>รอจ่ายรอบบ่ายวันนี้</option><option value="next_day" '+(st==='next_day'?'selected':'')+'>รอจ่ายวันถัดไป</option><option value="scheduled" '+(st==='scheduled'?'selected':'')+'>กำหนดวันจ่ายเอง</option><option value="unavailable" '+(st==='unavailable'?'selected':'')+'>ไม่มีในคลัง — ไม่จ่ายรายการนี้และปิดยอดค้าง</option></select><input type="date" class="note-input" id="sdate_'+l.lineNo+'" value="'+dt+'" style="margin-top:4px;'+(st==='scheduled'?'':'display:none')+'" min="'+localDateISO(0)+'"></td>';row+='<td><input type="text" class="note-input" id="anote_'+l.lineNo+'" value="'+escapeHtml(l.adminNote||l.wardNote||'')+'" placeholder="หมายเหตุจ่ายกลาง"></td>';if(!isCounting)row+='<td><input type="text" class="note-input" id="snote_'+l.lineNo+'" value="'+escapeHtml(l.scheduleNote||'')+'" placeholder="เหตุผล/หมายเหตุการกำหนดวัน"></td>';return row+'</tr>';}).join('');
+ const rowsHtml=workLines.map(l=>{const st=l.issueScheduleType||'afternoon',dt=l.scheduledIssueDate||(st==='next_day'?localDateISO(1):localDateISO(0));let row='<tr data-line="'+l.lineNo+'"><td>'+escapeHtml(l.itemName)+(l.isCentralAdded?'<div class="tag tag-awaiting_scheduled" style="display:inline-block;margin-top:4px">จ่ายกลางเพิ่ม</div>':'')+'<div style="color:var(--muted);font-size:.72rem">'+escapeHtml(l.unit)+'</div></td><td>'+l.exchangedQty+'</td>';if(isCounting)row+='<td><input type="number" min="0" step="1" inputmode="numeric" class="qty-input" id="req_'+l.lineNo+'" value="'+l.requestedQty+'"></td><td><input type="number" min="0" step="1" inputmode="numeric" class="qty-input" id="cnt_'+l.lineNo+'" value="'+(l.countedQty!==''&&l.countedQty!==undefined?l.countedQty:l.requestedQty)+'"></td><td><input type="text" class="note-input" id="editreason_'+l.lineNo+'" placeholder="ระบุเหตุผลเมื่อแก้จำนวน"></td>';else row+='<td>'+l.requestedQty+'</td><td><input type="number" min="0" step="1" inputmode="numeric" class="qty-input" id="cnt_'+l.lineNo+'" value="'+(l.countedQty||l.requestedQty)+'" disabled></td><td><input type="number" min="0" step="1" inputmode="numeric" class="qty-input" id="iss_'+l.lineNo+'" value="'+(l.issuedQty!==null&&l.issuedQty!==undefined&&l.issuedQty!==''?l.issuedQty:(l.countedQty||0))+'"></td>';if(!isCounting)row+='<td><select class="note-input" id="sched_'+l.lineNo+'" data-initial-type="'+escapeHtml(st)+'" data-initial-date="'+escapeHtml(l.scheduledIssueDate||'')+'" onchange="toggleScheduleDate('+l.lineNo+',true)"><option value="afternoon" '+(st==='afternoon'?'selected':'')+'>รอจ่ายรอบบ่ายวันนี้</option><option value="next_day" '+(st==='next_day'?'selected':'')+'>รอจ่ายวันถัดไป</option><option value="scheduled" '+(st==='scheduled'?'selected':'')+'>กำหนดวันจ่ายเอง</option><option value="unavailable" '+(st==='unavailable'?'selected':'')+'>ไม่มีในคลัง — ไม่จ่ายรายการนี้และปิดยอดค้าง</option></select><input type="date" class="note-input" id="sdate_'+l.lineNo+'" value="'+dt+'" style="margin-top:4px;'+(st==='scheduled'?'':'display:none')+'" min="'+localDateISO(0)+'"></td>';row+='<td><input type="text" class="note-input" id="anote_'+l.lineNo+'" value="'+escapeHtml(l.adminNote||l.wardNote||'')+'" placeholder="หมายเหตุจ่ายกลาง"></td>';if(!isCounting)row+='<td><input type="text" class="note-input" id="snote_'+l.lineNo+'" value="'+escapeHtml(l.scheduleNote||'')+'" placeholder="เหตุผล/หมายเหตุการกำหนดวัน"></td>';return row+'</tr>';}).join('');
  const buttons=isCounting?[{label:'บันทึกการตรวจนับและปรับปรุงใบเบิก',cls:'primary-btn',onClick:()=>adminSaveCount(requestId)}]:[{label:'บันทึกยอดจ่ายและกำหนดวันจ่าย',cls:'primary-btn',onClick:()=>adminSaveIssue(requestId)}];
  let body='<p style="margin-bottom:10px">สถานะปัจจุบัน: '+statusTag(detail.header.status)+'</p>';if(isCounting)body+='<p style="color:#64748b;margin:0 0 10px">แก้จำนวนขอเบิกได้โดยระบุเหตุผล และเพิ่มรายการที่จ่ายกลางตรวจนับพบได้ในใบเบิกเลขเดิม</p><button class="table-btn primary" type="button" onclick="addCentralAddedLineDraft()"><i class="fas fa-plus"></i> เพิ่มรายการที่จ่ายกลางนับได้</button>';if(pendingStates.includes(detail.header.status))body+='<p style="color:#64748b;margin:0 0 10px">กำหนดวันจ่ายได้แยกเป็นรายรายการ • วันถัดไปนับตามปฏิทิน แม้ตรงวันหยุด</p>';body+='<div class="table-wrap"><table><thead><tr><th>รายการ</th><th>ส่งแลก</th><th>ขอเบิก'+(isCounting?' (แก้ไขได้)':'')+'</th><th>นับได้</th>'+(isCounting?'<th>เหตุผลการแก้จำนวน</th>':'<th>จ่ายสะสม</th><th>กำหนดจ่าย</th>')+'<th>หมายเหตุจ่ายกลาง</th>'+(isCounting?'':'<th>หมายเหตุกำหนดวัน</th>')+'</tr></thead><tbody id="adminCountRows">'+rowsHtml+'</tbody></table></div>';if(!isCounting)body+='<div class="field" style="margin-top:16px;max-width:320px">ชื่อผู้จ่ายของ (ลงชื่อ)<input type="text" id="adminIssuerName" placeholder="ชื่อ-นามสกุล"></div>';openModal('จัดการใบเบิก — '+detail.header.requestNo,detail.header.ward+' • วันที่ใบเบิก '+fmtDate(detail.header.requestDate)+' • ทำรายการ '+fmtDateTime(detail.header.submittedAt)+' • เวร'+detail.header.shift+' • ผู้เบิก: '+escapeHtml(detail.header.requesterName),body,buttons);
 }
@@ -1051,7 +1059,32 @@ function toggleScheduleDate(lineNo, changed = false) {
   }
 }
 
-async function adminSaveCount(requestId){const rows=document.querySelectorAll('#adminCountRows tr[data-line]');const lines=Array.from(rows).map(row=>{const n=Number(row.dataset.line);return{lineNo:n,requestedQty:num(document.getElementById('req_'+n).value),countedQty:num(document.getElementById('cnt_'+n).value),editReason:document.getElementById('editreason_'+n).value.trim(),adminNote:document.getElementById('anote_'+n).value.trim()};});try{const result=await callApi('adminRecordCount',{requestId,actorName:'จ่ายกลาง',lines,addedLines:adminAddedLineDrafts});toast('success','บันทึกตรวจนับแล้ว เพิ่มรายการ '+(result.addedCount||0)+' รายการ');adminAddedLineDrafts=[];closeModal();await loadAdminWorkspace();openAdminWorkModal(requestId);}catch(err){Swal.fire('เกิดข้อผิดพลาด',err.message,'error');}}
+async function adminSaveCount(requestId) {
+  const rows = document.querySelectorAll('#adminCountRows tr[data-line]');
+  const lines = Array.from(rows).map(row => {
+    const n = Number(row.dataset.line);
+    return {
+      lineNo: n,
+      requestedQty: Number(document.getElementById('req_' + n).value),
+      countedQty: Number(document.getElementById('cnt_' + n).value),
+      editReason: document.getElementById('editreason_' + n).value.trim(),
+      adminNote: document.getElementById('anote_' + n).value.trim()
+    };
+  });
+  if (lines.some(l => !Number.isInteger(l.requestedQty) || l.requestedQty < 0 || !Number.isInteger(l.countedQty) || l.countedQty < 0)
+      || adminAddedLineDrafts.some(l => !Number.isInteger(Number(l.countedQty)) || Number(l.countedQty) <= 0)) {
+    Swal.fire('จำนวนไม่ถูกต้อง', 'จำนวนขอเบิก จำนวนตรวจนับ และจำนวนรายการที่เพิ่ม ต้องเป็นจำนวนเต็มเท่านั้น', 'warning');
+    return;
+  }
+  try {
+    const result = await callApi('adminRecordCount', {requestId, actorName:'จ่ายกลาง', lines, addedLines:adminAddedLineDrafts});
+    toast('success', 'บันทึกตรวจนับแล้ว เพิ่มรายการ ' + (result.addedCount || 0) + ' รายการ');
+    adminAddedLineDrafts = [];
+    closeModal();
+    await loadAdminWorkspace();
+    openAdminWorkModal(requestId);
+  } catch (err) { Swal.fire('เกิดข้อผิดพลาด', err.message, 'error'); }
+}
 
 async function adminSaveIssue(requestId) {
   const issuerName = document.getElementById('adminIssuerName').value.trim();
@@ -1062,7 +1095,7 @@ async function adminSaveIssue(requestId) {
     return {
       lineNo,
       requestedQty: undefined,
-      issuedQty: num(document.getElementById('iss_' + lineNo).value),
+      issuedQty: Number(document.getElementById('iss_' + lineNo).value),
       issueScheduleType: document.getElementById('sched_' + lineNo)?.value || 'afternoon',
       scheduledIssueDate: (() => {
         const el = document.getElementById('sched_' + lineNo);
@@ -1075,6 +1108,10 @@ async function adminSaveIssue(requestId) {
       adminNote: document.getElementById('anote_' + lineNo).value.trim()
     };
   });
+  if (lines.some(l => !Number.isInteger(l.issuedQty) || l.issuedQty < 0)) {
+    Swal.fire('จำนวนจ่ายไม่ถูกต้อง', 'จำนวนจ่ายออกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป', 'warning');
+    return;
+  }
   let printWindow = null;
   try {
     // เปิดหน้าต่างไว้จากการคลิกโดยตรง ป้องกันเบราว์เซอร์บล็อกหน้าพิมพ์หลังรอ API
