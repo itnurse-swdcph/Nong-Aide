@@ -924,7 +924,7 @@ function exportSterileReport(){
  const summaryData=[
   ["รายงานสรุปการเบิกจ่ายวัสดุปราศจากเชื้อ"],
   [period],
-  [],
+  ["หมายเหตุ: ข้อมูลย้อนหลังที่ยังไม่มีประวัติแยกตามรอบ ใช้เวลานำจ่ายล่าสุดของใบเบิกเป็นวันที่อ้างอิง"],
   ["ตัวชี้วัด","จำนวน"],
   ["หน่วยงานที่มีรายการ",uniqueWards],
   ["จำนวนใบเบิก",uniqueRequests],
@@ -941,6 +941,8 @@ function exportSterileReport(){
  const summary=XLSX.utils.aoa_to_sheet(summaryData);
  summary["!cols"]=[{wch:36},{wch:22},{wch:20},{wch:20}];
  styleTitle(summary,3,0,1);
+ summary["!merges"]=(summary["!merges"]||[]).concat([{s:{r:2,c:0},e:{r:2,c:3}}]);
+ if(summary["A3"])summary["A3"].s={font:{name:"Aptos",sz:9,italic:true,color:{rgb:"66788A"}},fill:{fgColor:{rgb:"F7F9FC"}},alignment:{vertical:"center",wrapText:true}};
  styleTable(summary,[3,13],4,summaryData.length-1,3,[1,2,3],[]);
  for(let r=4;r<=10;r++){const a=XLSX.utils.encode_cell({r:r,c:0}),b=XLSX.utils.encode_cell({r:r,c:1});if(summary[a])summary[a].s=metricLabelStyle;if(summary[b])summary[b].s=metricValueStyle;}
  if(summary["A8"])summary["A8"].s=Object.assign({},metricLabelStyle,{fill:{fgColor:{rgb:green}}});
