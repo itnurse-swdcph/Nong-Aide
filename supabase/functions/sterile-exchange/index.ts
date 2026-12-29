@@ -551,10 +551,7 @@ async function adminIssueRequest(body: any) {
 
     const requestedQty = Number(sourceLine.requested_qty) || 0;
     const requestedIssuedQty = Math.max(Number(l.issuedQty) || 0, 0);
-    const maxIssueQty = sourceLine.counted_qty === null || sourceLine.counted_qty === undefined
-      ? requestedQty : Math.min(requestedQty, Number(sourceLine.counted_qty) || 0);
-    if (requestedIssuedQty > maxIssueQty) throw new Error(`จำนวนจ่ายรายการ ${l.lineNo} มากกว่าจำนวนที่ตรวจนับได้ (${maxIssueQty})`);
-    const issuedQty = Math.min(requestedIssuedQty, maxIssueQty);
+    const issuedQty = Math.min(requestedIssuedQty, requestedQty);
     const outstandingQty = Math.max(requestedQty - issuedQty, 0);
     const selectedSchedule = String(l.issueScheduleType || sourceLine.issue_schedule_type || "afternoon");
     let lineStatus = requestedQty > 0 ? "issued_waiting_receipt" : "cancelled";
