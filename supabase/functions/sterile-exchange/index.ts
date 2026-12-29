@@ -544,24 +544,32 @@ async function adminIssueRequest(body: any) {
   const today = bangkokDate(0);
   for (const l of lines || []) {
     const { data: sourceLine, error: lineErr } = await supabase.from("sterile_request_lines")
-      .select("id, requested_qty, issued_qty, line_status, issue_schedule_type, scheduled_issue_date, schedule_note")
+      .select("id, requested_qty, counted_qty, issued_qty, line_status, issue_schedule_type, scheduled_issue_date, schedule_note")
       .eq("request_id", requestId).eq("line_no", l.lineNo).single();
     if (lineErr) throw lineErr;
     if (["cancelled", "completed"].includes(sourceLine.line_status)) continue;
 
     const requestedQty = Number(sourceLine.requested_qty) || 0;
-    const issuedQty = Math.min(Math.max(Number(l.issuedQty) || 0, 0), requestedQty);
+    const requestedIssuedQty = Math.max(Number(l.issuedQty) || 0, 0);
+    const maxIssueQty = sourceLine.counted_qty === null || sourceLine.counted_qty === undefined
+      ? requestedQty : Math.min(requestedQty, Number(sourceLine.counted_qty) || 0);
+    if (requestedIssuedQty > maxIssueQty) throw new Error(`จำนวนจ่ายรายการ ${l.lineNo} มากกว่าจำนวนที่ตรวจนับได้ (${maxIssueQty})`);
+    const issuedQty = Math.min(requestedIssuedQty, maxIssueQty);
     const outstandingQty = Math.max(requestedQty - issuedQty, 0);
     const selectedSchedule = String(l.issueScheduleType || sourceLine.issue_schedule_type || "afternoon");
-    let lineStatus = "issued_waiting_receipt";
+    let lineStatus = requestedQty > 0 ? "issued_waiting_receipt" : "cancelled";
     let scheduleType = sourceLine.issue_schedule_type || null;
     let scheduledDate = sourceLine.scheduled_issue_date || null;
     let scheduleNote = l.scheduleNote !== undefined ? String(l.scheduleNote || "").trim() || null : sourceLine.schedule_note || null;
-    let cancelReason: string | null = null;
-    let cancelledAt: string | null = null;
-    let cancelledBy: string | null = null;
+    let cancelReason: string | null = requestedQty === 0 ? "ปรับจำนวนขอเบิกเป็น 0 หลังตรวจนับ" : null;
+    let cancelledAt: string | null = requestedQty === 0 ? now : null;
+    let cancelledBy: string | null = requestedQty === 0 ? (issuerName || "จ่ายกลาง") : null;
 
-    if (outstandingQty > 0 && selectedSchedule === "unavailable") {
+    if (requestedQty === 0) {
+      lineStatus = "cancelled";
+      scheduleType = "unavailable";
+      scheduledDate = null;
+    } else if (outstandingQty > 0 && selectedSchedule === "unavailable") {
       lineStatus = issuedQty > 0 ? "issued_waiting_receipt" : "cancelled";
       scheduleType = "unavailable";
       scheduledDate = null;
@@ -590,7 +598,7 @@ async function adminIssueRequest(body: any) {
       issued_qty: issuedQty, outstanding_qty: outstandingQty === 0 || selectedSchedule === "unavailable" ? 0 : outstandingQty,
       line_status: lineStatus, admin_note: l.adminNote !== undefined ? l.adminNote : null,
     };
-    if (selectedSchedule === "unavailable" && outstandingQty > 0) {
+    if ((selectedSchedule === "unavailable" && outstandingQty > 0) || requestedQty === 0) {
       updatePayload.issue_schedule_type = "unavailable";
       updatePayload.scheduled_issue_date = null;
       updatePayload.schedule_note = scheduleNote;
