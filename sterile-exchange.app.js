@@ -875,6 +875,48 @@ function renderAdminAll() {
   ).join('') : `<tr class="empty-row"><td colspan="9">ยังไม่มีประวัติ</td></tr>`;
 }
 
+
+let sterileReportData=null,sterileReportInitialized=false;
+function initSterileReport(){if(sterileReportInitialized)return;sterileReportInitialized=true;const now=localDateISO();document.getElementById("sterileReportStart").value=now.slice(0,8)+"01";document.getElementById("sterileReportEnd").value=now;}
+async function loadSterileReport(){
+ const startDate=document.getElementById("sterileReportStart").value,endDate=document.getElementById("sterileReportEnd").value;
+ const status=document.getElementById("sterileReportStatus"),runBtn=document.getElementById("sterileReportRunBtn"),exportBtn=document.getElementById("sterileReportExportBtn");
+ if(!startDate||!endDate||startDate>endDate){Swal.fire("ช่วงวันที่ไม่ถูกต้อง","กรุณาเลือกวันที่เริ่มต้นและวันที่สิ้นสุดให้ถูกต้อง","warning");return;}
+ runBtn.disabled=true;exportBtn.disabled=true;status.textContent="กำลังดึงข้อมูลการจ่าย...";
+ try{sterileReportData=await callApi("getSterileReport",{startDate,endDate,actorWard:"จ่ายกลาง"});renderSterileReportPreview();exportBtn.disabled=false;status.textContent=`ข้อมูล ${sterileReportData.rows.length.toLocaleString("th-TH")} รายการ • วันที่ ${fmtDate(startDate)} ถึง ${fmtDate(endDate)}`;}
+ catch(err){sterileReportData=null;status.textContent="ไม่สามารถโหลดรายงานได้";Swal.fire("โหลดรายงานไม่สำเร็จ",err.message||String(err),"error");}
+ finally{runBtn.disabled=false;}
+}
+function renderSterileReportPreview(){
+ const rows=sterileReportData?.rows||[],totalIssued=rows.reduce((s,r)=>s+num(r.issuedQty),0),totalCancelled=rows.reduce((s,r)=>s+num(r.cancelledQty),0),totalOutstanding=rows.reduce((s,r)=>s+num(r.outstandingQty),0);
+ const wards=new Set(rows.map(r=>r.ward)),requests=new Set(rows.map(r=>r.requestId));
+ const cards=[["หน่วยงานที่มีรายการ",wards.size],["ใบเบิก",requests.size],["จำนวนจ่ายในช่วงวันที่",totalIssued],["คงค้างปัจจุบัน",totalOutstanding],["จำนวนยกเลิกในช่วงวันที่",totalCancelled]];
+ document.getElementById("sterileReportSummary").innerHTML=cards.map(([label,value])=>`<div class="metric metric-blue"><small>${escapeHtml(label)}</small><strong>${Number(value).toLocaleString("th-TH")}</strong></div>`).join("");
+ document.getElementById("sterileReportPreviewBody").innerHTML=rows.length?rows.map(r=>`<tr><td>${escapeHtml(r.issueDateDisplay||(r.cancelledAt?fmtDate(r.cancelledAt):"-"))}</td><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${escapeHtml(r.itemName)}</td><td>${escapeHtml(r.mainCategory)}</td><td>${num(r.requestedQty)}</td><td>${num(r.issuedQty)}</td><td>${num(r.outstandingQty)}</td><td>${num(r.cancelledQty)}</td></tr>`).join(""):`<tr class="empty-row"><td colspan="9">ไม่พบรายการจ่ายหรือยกเลิกในช่วงวันที่นี้</td></tr>`;
+}
+function exportSterileReport(){
+ if(!sterileReportData||!window.XLSX){Swal.fire("ยังไม่พร้อมส่งออก","ไม่พบข้อมูลรายงานหรือไลบรารี Excel","warning");return;}
+ const rows=sterileReportData.rows||[],issuedTotal=rows.reduce((s,r)=>s+num(r.issuedQty),0),requestedTotal=rows.reduce((s,r)=>s+num(r.requestedQty),0),cancelledTotal=rows.reduce((s,r)=>s+num(r.cancelledQty),0),outstandingTotal=rows.reduce((s,r)=>s+num(r.outstandingQty),0);
+ const uniqueWards=new Set(rows.map(r=>r.ward)).size,uniqueRequests=new Set(rows.map(r=>r.requestId)).size,wb=XLSX.utils.book_new();
+ const addSheet=(name,data,widths)=>{const ws=XLSX.utils.json_to_sheet(data);ws["!cols"]=widths.map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,ws,name);};
+ const byCategory=new Map();rows.forEach(r=>{const k=r.mainCategory||"ไม่ระบุประเภท",x=byCategory.get(k)||{category:k,issued:0,cancelled:0,outstanding:0};x.issued+=num(r.issuedQty);x.cancelled+=num(r.cancelledQty);x.outstanding+=num(r.outstandingQty);byCategory.set(k,x);});
+ const summary=XLSX.utils.aoa_to_sheet([["รายงานการเบิกจ่ายวัสดุปราศจากเชื้อ"],["วันที่เริ่มต้น",fmtDate(sterileReportData.startDate)],["วันที่สิ้นสุด",fmtDate(sterileReportData.endDate)],["หน่วยงานที่มีรายการ",uniqueWards],["จำนวนใบเบิก",uniqueRequests],["จำนวนรายการวัสดุ",rows.length],["จำนวนขอเบิก",requestedTotal],["จำนวนจ่ายออกในช่วงวันที่",issuedTotal],["จำนวนคงค้างปัจจุบัน",outstandingTotal],["จำนวนยกเลิกในช่วงวันที่",cancelledTotal],[],["สรุปตามประเภทวัสดุ"],["ประเภท","จำนวนจ่าย","จำนวนยกเลิก","จำนวนคงค้าง"],...Array.from(byCategory.values()).sort((a,b)=>b.issued-a.issued).map(x=>[x.category,x.issued,x.cancelled,x.outstanding])]);
+ summary["!cols"]=[{wch:34},{wch:22},{wch:22},{wch:22}];XLSX.utils.book_append_sheet(wb,summary,"สรุปภาพรวม");
+ const detail=rows.map(r=>({"วันที่จ่ายจริง":r.issueDateDisplay||(r.cancelledAt?fmtDate(r.cancelledAt):"-"),"เลขที่ใบเบิก":r.requestNo,"หน่วยงาน":r.ward,"รายการวัสดุ":r.itemName,"ประเภท":r.mainCategory,"จำนวนขอเบิก":num(r.requestedQty),"จำนวนจ่ายในช่วงวันที่":num(r.issuedQty),"คงค้างปัจจุบัน":num(r.outstandingQty),"จำนวนยกเลิกในช่วงวันที่":num(r.cancelledQty),"หน่วยนับ":r.unit,"ผู้จ่าย":r.issuerDisplay,"เหตุผลยกเลิก":r.cancelReason}));
+ addSheet("รายละเอียดการเบิกจ่าย",detail,[18,20,22,32,24,14,18,16,20,14,24,32]);
+ const itemMap=new Map();rows.forEach(r=>{const k=[r.itemName,r.mainCategory,r.unit].join("|"),x=itemMap.get(k)||{รายการวัสดุ:r.itemName,ประเภท:r.mainCategory,หน่วยนับ:r.unit,จำนวนขอเบิก:0,จำนวนจ่าย:0,คงค้างปัจจุบัน:0,จำนวนยกเลิก:0};x.จำนวนขอเบิก+=num(r.requestedQty);x.จำนวนจ่าย+=num(r.issuedQty);x.คงค้างปัจจุบัน+=num(r.outstandingQty);x.จำนวนยกเลิก+=num(r.cancelledQty);itemMap.set(k,x);});
+ addSheet("สรุปรายการวัสดุ",Array.from(itemMap.values()).sort((a,b)=>b.จำนวนจ่าย-a.จำนวนจ่าย),[34,24,14,16,16,18,16]);
+ const wardMap=new Map(),itemWardMap=new Map();
+ rows.forEach(r=>{const wk=[r.ward,r.itemName,r.mainCategory,r.unit].join("|"),wx=wardMap.get(wk)||{ward:r.ward,item:r.itemName,category:r.mainCategory,unit:r.unit,qty:0};wx.qty+=num(r.issuedQty);wardMap.set(wk,wx);const ik=[r.itemName,r.mainCategory,r.unit,r.ward].join("|"),ix=itemWardMap.get(ik)||{item:r.itemName,category:r.mainCategory,ward:r.ward,unit:r.unit,qty:0};ix.qty+=num(r.issuedQty);itemWardMap.set(ik,ix);});
+ const wardRows=Array.from(wardMap.values()),wardGrand=new Map();wardRows.forEach(x=>wardGrand.set(x.ward,(wardGrand.get(x.ward)||0)+x.qty));wardRows.sort((a,b)=>a.ward.localeCompare(b.ward,"th")||b.qty-a.qty);
+ let lastWard="",rank=0;const wardRank=wardRows.map(x=>{if(x.ward!==lastWard){lastWard=x.ward;rank=0;}rank++;return[rank,x.ward,x.item,x.category,x.unit,x.qty,wardGrand.get(x.ward)?+(x.qty/wardGrand.get(x.ward)*100).toFixed(2):0];});
+ const itemRows=Array.from(itemWardMap.values()),itemGrand=new Map();itemRows.forEach(x=>itemGrand.set(x.item,(itemGrand.get(x.item)||0)+x.qty));itemRows.sort((a,b)=>a.item.localeCompare(b.item,"th")||b.qty-a.qty);
+ let lastItem="",itemRank=0;const itemRankRows=itemRows.map(x=>{if(x.item!==lastItem){lastItem=x.item;itemRank=0;}itemRank++;return[itemRank,x.item,x.category,x.ward,x.unit,x.qty,itemGrand.get(x.item)?+(x.qty/itemGrand.get(x.item)*100).toFixed(2):0];});
+ const usage=XLSX.utils.aoa_to_sheet([["อัตราการใช้/ปริมาณจ่ายแยกตามหน่วยงาน"],["ตารางที่ 1 รายการที่แต่ละหน่วยงานได้รับจ่าย เรียงจากมากไปน้อย"],["อันดับ","หน่วยงาน","รายการวัสดุ","ประเภท","หน่วยนับ","จำนวนจ่าย","สัดส่วนของหน่วยงาน (%)"],...wardRank,[],["ตารางที่ 2 หน่วยงานที่ได้รับจ่ายของแต่ละรายการ เรียงจากมากไปน้อย"],["อันดับ","รายการวัสดุ","ประเภท","หน่วยงาน","หน่วยนับ","จำนวนจ่าย","สัดส่วนของรายการ (%)"],...itemRankRows]);
+ usage["!cols"]=[{wch:12},{wch:24},{wch:34},{wch:24},{wch:14},{wch:16},{wch:22}];XLSX.utils.book_append_sheet(wb,usage,"อัตราการใช้");
+ XLSX.writeFile(wb,`รายงานการเบิกจ่ายวัสดุปราศจากเชื้อ_${sterileReportData.startDate}_ถึง_${sterileReportData.endDate}.xlsx`);
+}
+
 async function adminCancelRequestUI(requestId, scope) {
   const title = scope === 'all' ? 'ยืนยันยกเลิกทั้งใบเบิก' : 'ยืนยันปิดงาน (ยกเลิกใบเบิก)';
   const text = scope === 'all' ? 'ทำได้เมื่อยังไม่มีรายการใดจ่ายของออกไปแล้ว' : 'จะยกเลิกยอดค้างจ่ายทั้งหมดของใบเบิกนี้และนำออกจากคิวรอจ่าย รายการที่จ่ายไปแล้วจะคงสถานะรอหน่วยงานลงรับ เพื่อรักษาประวัติการจ่าย';
