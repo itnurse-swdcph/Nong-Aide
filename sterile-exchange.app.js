@@ -943,10 +943,12 @@ function exportSterileReport(){
  styleTitle(summary,3,0,1);
  styleTable(summary,[3,13],4,summaryData.length-1,3,[1,2,3],[]);
  for(let r=4;r<=10;r++){const a=XLSX.utils.encode_cell({r:r,c:0}),b=XLSX.utils.encode_cell({r:r,c:1});if(summary[a])summary[a].s=metricLabelStyle;if(summary[b])summary[b].s=metricValueStyle;}
- if(summary["A9"])summary["A9"].s=Object.assign({},metricLabelStyle,{fill:{fgColor:{rgb:green}}});
- if(summary["B9"])summary["B9"].s=Object.assign({},metricValueStyle,{fill:{fgColor:{rgb:green}}});
- if(summary["A10"])summary["A10"].s=Object.assign({},metricLabelStyle,{fill:{fgColor:{rgb:yellow}}});
- if(summary["B10"])summary["B10"].s=Object.assign({},metricValueStyle,{fill:{fgColor:{rgb:yellow}}});
+ if(summary["A8"])summary["A8"].s=Object.assign({},metricLabelStyle,{fill:{fgColor:{rgb:green}}});
+ if(summary["B8"])summary["B8"].s=Object.assign({},metricValueStyle,{fill:{fgColor:{rgb:green}}});
+ if(summary["A9"])summary["A9"].s=Object.assign({},metricLabelStyle,{fill:{fgColor:{rgb:yellow}}});
+ if(summary["B9"])summary["B9"].s=Object.assign({},metricValueStyle,{fill:{fgColor:{rgb:yellow}}});
+ if(summary["A10"])summary["A10"].s=Object.assign({},metricLabelStyle,{fill:{fgColor:{rgb:red}}});
+ if(summary["B10"])summary["B10"].s=Object.assign({},metricValueStyle,{fill:{fgColor:{rgb:red}}});
  XLSX.utils.book_append_sheet(wb,summary,"สรุปภาพรวม");
  const detailRows=rows.map(r=>[r.issueDateDisplay||(r.cancelledAt?fmtDate(r.cancelledAt):"-"),r.requestNo,r.ward,r.itemName,r.mainCategory,num(r.requestedQty),num(r.issuedQty),num(r.outstandingQty),num(r.cancelledQty),r.unit,r.issuerDisplay,r.cancelReason]);
  const detailData=[["รายละเอียดการเบิกจ่ายรายหน่วยงาน"],[period],[],["วันที่จ่าย/ยกเลิก","เลขที่ใบเบิก","หน่วยงาน","รายการวัสดุ","ประเภท","จำนวนขอเบิก","จำนวนจ่ายในช่วงวันที่","คงค้างปัจจุบัน","จำนวนยกเลิก","หน่วยนับ","ผู้จ่าย","เหตุผลยกเลิก"],...detailRows];
@@ -980,6 +982,8 @@ function exportSterileReport(){
  for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:3,c:c});if(usage[a])usage[a].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};}
  for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:secondTitle,c:c});if(!usage[a])cell(usage,secondTitle,c,"",subStyle);else usage[a].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};}
  styleTable(usage,[wardHeader,secondHeader],wardDataStart,usageData.length-1,6,[0,5],[6]);
+ usage["!merges"]=(usage["!merges"]||[]).concat([{s:{r:3,c:0},e:{r:3,c:6}},{s:{r:secondTitle,c:0},e:{r:secondTitle,c:6}}]);
+ for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:3,c:c}),b=XLSX.utils.encode_cell({r:secondTitle,c:c});if(usage[a])usage[a].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};if(usage[b])usage[b].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};}
  const wardEnd=wardDataStart+wardRank.length-1;
  for(let r=wardDataStart;r<=wardEnd;r++){for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:r,c:c});if(usage[a])usage[a].s=Object.assign({},usage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-wardDataStart)%2?pale:white}}});}}
  for(let r=secondHeader+1;r<usageData.length;r++){for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:r,c:c});if(usage[a])usage[a].s=Object.assign({},usage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-secondHeader-1)%2?pale:white}}});}}
