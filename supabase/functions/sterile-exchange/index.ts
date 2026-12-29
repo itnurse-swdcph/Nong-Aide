@@ -389,11 +389,24 @@ async function getRequestDetail(requestId: string) {
 
 // ---------- Action handlers: WRITE ----------
 
+function requireWholeQty(value: any, label: string, allowZero = true): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || (!allowZero && n === 0)) {
+    throw new Error(label + "ต้องเป็นจำนวนเต็ม" + (allowZero ? "ตั้งแต่ 0 ขึ้นไป" : "มากกว่า 0"));
+  }
+  return n;
+}
+
 async function submitRequest(body: any) {
   const { requestId: existingId, ward, requestDate, shift, requesterName, lines } = body;
   if (!ward || !requestDate || !shift || !requesterName || !Array.isArray(lines)) {
     throw new Error("ข้อมูลไม่ครบสำหรับสร้างใบเบิก");
   }
+  if (!lines.length) throw new Error("กรุณาเพิ่มรายการวัสดุอย่างน้อย 1 รายการ");
+  lines.forEach((l: any, idx: number) => {
+    requireWholeQty(l.exchangedQty ?? 0, `จำนวนส่งแลกรายการ ${idx + 1} `);
+    requireWholeQty(l.requestedQty ?? 0, `จำนวนขอเบิกรายการ ${idx + 1} `);
+  });
   
   if (existingId) {
     // Check if can be updated
@@ -502,6 +515,11 @@ async function adminRecordCount(body: any) {
   if (getErr) throw getErr;
   if (existing.status !== "received") throw new Error("ใบเบิกนี้ไม่ได้อยู่ในขั้นตอนตรวจนับ");
 
+  lines.forEach((l: any) => {
+    requireWholeQty(l.requestedQty, `จำนวนขอเบิกรายการ ${l.lineNo} `);
+    requireWholeQty(l.countedQty, `จำนวนตรวจนับรายการ ${l.lineNo} `);
+  });
+  addedLines.forEach((l: any, idx: number) => requireWholeQty(l.countedQty, `จำนวนรายการที่จ่ายกลางเพิ่ม ${idx + 1} `, false));
   const now = new Date().toISOString();
   const by = String(actorName || existing.admin_receiver_name || "จ่ายกลาง").trim();
   for (const l of lines) {
@@ -587,6 +605,8 @@ async function adminIssueRequest(body: any) {
   if (!["processing", "awaiting_afternoon", "awaiting_next_day", "awaiting_scheduled", "awaiting_ward_response", "issued_waiting_receipt"].includes(existing.status)) {
     throw new Error("ใบเบิกนี้ยังไม่พร้อมสำหรับบันทึกการจ่าย");
   }
+  if (!Array.isArray(lines)) throw new Error("ไม่พบข้อมูลจำนวนจ่าย");
+  lines.forEach((l: any) => requireWholeQty(l.issuedQty, `จำนวนจ่ายรายการ ${l.lineNo} `));
 
   const now = new Date().toISOString();
   const today = bangkokDate(0);
