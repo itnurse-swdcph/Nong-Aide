@@ -690,7 +690,7 @@ async function submitRequest(event) {
 async function viewRequest(requestId) {
   const detail = await callApi('getRequestDetail', { requestId });
   const rowsHtml = detail.lines.map(l => `
-    <tr><td>${escapeHtml(l.itemName)}<div style="font-size:.75rem;color:var(--muted)">${({pending:'รอดำเนินการ',processing:'กำลังเตรียมจ่าย',awaiting_afternoon:'รอจ่ายรอบบ่าย',awaiting_next_day:'รอจ่ายวันถัดไป',awaiting_scheduled:'รอจ่ายตามกำหนด',awaiting_ward_response:'รอหน่วยงานตอบกลับ',issued_waiting_receipt:'รอหน่วยงานรับของ',completed:'รับของแล้ว',cancelled:'ยกเลิก'})[l.lineStatus] || ''}${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(l.lineStatus) && l.scheduledIssueDate ? ' • กำหนดจ่าย '+displayScheduleDate(l.scheduledIssueDate) : ''}</div></td><td>${l.carriedQty || 0}</td><td>${l.exchangedQty}</td>
+    <tr><td>${escapeHtml(l.itemName)}<div style="font-size:.75rem;color:var(--muted)">${({pending:'รอดำเนินการ',processing:'กำลังเตรียมจ่าย',awaiting_afternoon:'รอจ่ายรอบบ่าย',awaiting_next_day:'รอจ่ายวันถัดไป',awaiting_scheduled:'รอจ่ายตามกำหนด',awaiting_ward_response:'ไม่มีในคลัง (ยกเลิกยอดค้าง)',issued_waiting_receipt:'รอหน่วยงานรับของ',completed:'รับของแล้ว',cancelled:'ยกเลิก'})[l.lineStatus] || ''}${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(l.lineStatus) && l.scheduledIssueDate ? ' • กำหนดจ่าย '+displayScheduleDate(l.scheduledIssueDate) : ''}</div></td><td>${l.carriedQty || 0}</td><td>${l.exchangedQty}</td>
     <td>${l.requestedQty}</td><td>${l.countedQty || '-'}</td><td>${l.issuedQty || '-'}</td>
     <td>${l.outstandingQty || '-'}</td><td>${escapeHtml(l.adminNote || l.wardNote || '')}${l.cancelReason ? '<div><b>เหตุผลยกเลิก:</b> '+escapeHtml(l.cancelReason)+'</div>' : ''}${currentRole === 'user' && l.lineStatus === 'awaiting_ward_response' ? `<div style="margin-top:6px"><button class="table-btn primary" onclick="respondUnavailableLineUI('${requestId}',${l.lineNo},'${escapeHtml(l.itemName)}')">เลือก: รอรับภายหลัง / ยกเลิก</button></div>` : ''}</td></tr>`).join('');
 openModal(`ใบเบิก ${detail.header.requestNo}`, `${detail.header.ward} • วันที่ใบเบิก ${fmtDate(detail.header.requestDate)} • ทำรายการ ${fmtDateTime(detail.header.submittedAt)} • เวร${detail.header.shift}`, `
@@ -826,7 +826,7 @@ function renderAdminAll() {
 
   document.getElementById('adminProcessingBody').innerHTML = processing.length ? processing.map(r => `
 <tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
-    <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}${(r.totalAwaitingAfternoon || r.totalAwaitingNextDay || r.totalAwaitingScheduled || r.totalAwaitingWardResponse) ? `<div style="font-size:.72rem;color:var(--muted);margin-top:4px;">ค้างจ่าย ${(r.totalAwaitingAfternoon||0)+(r.totalAwaitingNextDay||0)+(r.totalAwaitingScheduled||0)} รายการ • รอหน่วยงานตอบกลับ ${r.totalAwaitingWardResponse||0} รายการ${r.nextScheduledIssueDate ? ' • กำหนด '+fmtDate(r.nextScheduledIssueDate) : ''}${r.overdueScheduledCount ? ' • เกินกำหนด '+r.overdueScheduledCount : ''}</div>` : ''}</td><td>${r.totalRequested}</td>
+    <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}${(r.totalAwaitingAfternoon || r.totalAwaitingNextDay || r.totalAwaitingScheduled ) ? `<div style="font-size:.72rem;color:var(--muted);margin-top:4px;">ค้างจ่าย ${(r.totalAwaitingAfternoon||0)+(r.totalAwaitingNextDay||0)+(r.totalAwaitingScheduled||0)} รายการ • ไม่มีในคลังยกเลิกยอดค้าง${r.nextScheduledIssueDate ? ' • กำหนด '+fmtDate(r.nextScheduledIssueDate) : ''}${r.overdueScheduledCount ? ' • เกินกำหนด '+r.overdueScheduledCount : ''}</div>` : ''}</td><td>${r.totalRequested}</td>
     <td><button class="table-btn primary" onclick="openAdminWorkModal('${r.requestId}')"><i class="fas fa-clipboard-check"></i> จัดการ</button>
       ${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(r.status) ? `<button class="table-btn secondary" onclick="adminCancelRequestUI('${r.requestId}','pending')"><i class="fas fa-ban"></i> ยกเลิกรายการค้างจ่าย</button>` : ''}
       ${Number(r.totalIssued || 0) === 0 ? `<button class="table-btn" style="background:#c44f4f;color:#fff" onclick="adminCancelRequestUI('${r.requestId}','all')"><i class="fas fa-trash"></i> ยกเลิกทั้งใบ</button>` : ''}</td></tr>`
@@ -942,9 +942,6 @@ async function adminSaveIssue(requestId) {
       const src = detail.lines.find(x => x.lineNo === l.lineNo);
       l.requestedQty = src ? src.requestedQty : 0;
     });
-    for (const line of lines) {
-      if (line.issueScheduleType === 'unavailable' && line.issuedQty > 0) throw new Error('รายการที่จ่ายได้บางส่วน ต้องกำหนดวันจ่ายส่วนที่เหลือ ไม่สามารถเลือกไม่มีในคลังได้');
-    }
     const result = await callApi('adminIssueRequest', { requestId, issuerName, lines });
     toast('success', result.closed ? 'ปิดใบเบิกเรียบร้อย ไม่มีรายการค้างจ่าย' : result.unavailableCount ? `บันทึกแล้ว ยกเลิกรายการไม่มีในคลัง ${result.unavailableCount} รายการ` : result.pendingNextDay ? `บันทึกแล้ว มีรายการรอจ่ายวันถัดไป ${result.pendingNextDay} รายการ` : result.pendingAfternoon ? `บันทึกแล้ว มีรายการรอจ่ายรอบบ่าย ${result.pendingAfternoon} รายการ` : result.pendingScheduled ? 'บันทึกแล้ว มีรายการรอจ่ายตามกำหนด' : 'จ่ายครบแล้ว รอหน่วยงานรับของ');
     closeModal();
