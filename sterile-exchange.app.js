@@ -839,7 +839,7 @@ function renderAdminAll() {
   ).join('') : `<tr class="empty-row"><td colspan="7">ไม่มีใบเบิกรอรับ</td></tr>`;
 
   document.getElementById('adminProcessingBody').innerHTML = processing.length ? processing.map(r => `
-<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
+<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDate(r.updatedAt || r.requestDate)}</td>
     <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}${(r.totalAwaitingAfternoon || r.totalAwaitingNextDay || r.totalAwaitingScheduled ) ? `<div style="font-size:.72rem;color:var(--muted);margin-top:4px;">ค้างจ่าย ${(r.totalAwaitingAfternoon||0)+(r.totalAwaitingNextDay||0)+(r.totalAwaitingScheduled||0)} รายการ${r.nextScheduledIssueDate ? ' • กำหนด '+fmtDate(r.nextScheduledIssueDate) : ''}${r.overdueScheduledCount ? ' • เกินกำหนด '+r.overdueScheduledCount : ''}</div>` : ''}</td><td>${r.totalRequested}</td>
     <td><button class="table-btn primary" onclick="openAdminWorkModal('${r.requestId}')"><i class="fas fa-clipboard-check"></i> จัดการ</button>
       ${['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(r.status) ? `<button class="table-btn secondary" onclick="adminCancelRequestUI('${r.requestId}','pending')"><i class="fas fa-ban"></i> ยกเลิกรายการค้างจ่าย</button>` : ''}
@@ -862,14 +862,14 @@ function renderAdminAll() {
     'ไม่มีรายการค้างจ่าย'
   );
   document.getElementById('adminWaitingBody').innerHTML = waiting.length ? waiting.map(r => `
-<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
+<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDate(r.updatedAt || r.requestDate)}</td>
     <td>${escapeHtml(r.shift)}</td><td>${r.totalIssued}</td><td>${r.totalOutstanding}</td>
     <td><button class="table-btn secondary" onclick="viewRequest('${r.requestId}')"><i class="fas fa-eye"></i> ดู</button>
         <button class="table-btn primary" onclick="printRequest('${r.requestId}','issue-slip')"><i class="fas fa-print"></i> พิมพ์ใบนำจ่าย</button></td></tr>`
   ).join('') : `<tr class="empty-row"><td colspan="7">ไม่มีรายการรอหน่วยงานรับของ</td></tr>`;
 
   document.getElementById('adminHistoryBody').innerHTML = adminRequests.length ? adminRequests.map(r => `
-<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
+<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDate(r.updatedAt || r.requestDate)}</td>
     <td>${escapeHtml(r.shift)}</td><td>${statusTag(r.status)}</td><td>${r.totalRequested}</td><td>${r.totalIssued}</td><td>${r.totalOutstanding}</td>
     <td><button class="table-btn secondary" onclick="viewRequest('${r.requestId}')"><i class="fas fa-eye"></i> ดู</button></td></tr>`
   ).join('') : `<tr class="empty-row"><td colspan="9">ยังไม่มีประวัติ</td></tr>`;
