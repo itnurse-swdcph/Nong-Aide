@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.29.03",
-  "updatedAt": "2026-12-29T09:45:00+07:00",
-  "changes": "CSSD workflow complete: quantity edits and central-added items audited, partial no-stock cancellations supported, no ward-response hold, correct schedule selection, UTF-8 cache refresh"
+  "version": "2026.12.29.04",
+  "updatedAt": "2026-12-29T10:00:00+07:00",
+  "changes": "Final CSSD workflow fix: unavailable items close outstanding quantities without ward response; corrected issue schedule and audit logging; UTF-8 cache refresh"
 }
