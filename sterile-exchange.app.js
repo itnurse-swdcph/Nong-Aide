@@ -850,8 +850,8 @@ function renderAdminAll() {
 }
 
 async function adminCancelRequestUI(requestId, scope) {
-  const title = scope === 'all' ? 'ยืนยันยกเลิกทั้งใบเบิก' : 'ยืนยันยกเลิกรายการค้างจ่าย';
-  const text = scope === 'all' ? 'ทำได้เมื่อยังไม่มีรายการใดจ่ายของออกไปแล้ว' : 'จะยกเลิกเฉพาะรายการที่ยังไม่จ่ายครบ ไม่กระทบรายการที่จ่ายครบและรอหน่วยงานรับของ';
+  const title = scope === 'all' ? 'ยืนยันยกเลิกทั้งใบเบิก' : 'ยืนยันปิดงาน (ยกเลิกใบเบิก)';
+  const text = scope === 'all' ? 'ทำได้เมื่อยังไม่มีรายการใดจ่ายของออกไปแล้ว' : 'จะยกเลิกยอดค้างจ่ายทั้งหมดของใบเบิกนี้และนำออกจากคิวรอจ่าย รายการที่จ่ายไปแล้วจะคงสถานะรอหน่วยงานลงรับ เพื่อรักษาประวัติการจ่าย';
   const result = await Swal.fire({ title, text, input: 'textarea', inputLabel: 'เหตุผลการยกเลิก', inputPlaceholder: 'ระบุเหตุผล...', showCancelButton: true, confirmButtonText: 'ยืนยันยกเลิก', cancelButtonText: 'กลับ', confirmButtonColor: '#c44f4f', inputValidator: v => v && v.trim() ? undefined : 'กรุณาระบุเหตุผลการยกเลิก' });
   if (!result.isConfirmed) return;
   try {
