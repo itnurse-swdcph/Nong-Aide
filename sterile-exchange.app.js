@@ -980,24 +980,26 @@ function exportSterileReport(){
  let lastWard="",rank=0;const wardRank=wardRows.map(x=>{if(x.ward!==lastWard){lastWard=x.ward;rank=0;}rank++;return[rank,x.ward,x.item,x.category,x.unit,x.qty,wardGrand.get(x.ward)?x.qty/wardGrand.get(x.ward):0];});
  const itemRows=Array.from(itemWardMap.values()),itemGrand=new Map();itemRows.forEach(x=>itemGrand.set(x.item,(itemGrand.get(x.item)||0)+x.qty));itemRows.sort((a,b)=>a.item.localeCompare(b.item,"th")||b.qty-a.qty);
  let lastItem="",itemRank=0;const itemRankRows=itemRows.map(x=>{if(x.item!==lastItem){lastItem=x.item;itemRank=0;}itemRank++;return[itemRank,x.item,x.category,x.ward,x.unit,x.qty,itemGrand.get(x.item)?x.qty/itemGrand.get(x.item):0];});
- const usageData=[["อัตราการใช้และปริมาณจ่ายแยกตามหน่วยงาน"],[period],[],["ตารางที่ 1 รายการที่แต่ละหน่วยงานได้รับจ่าย เรียงจากมากไปน้อย"],["อันดับ","หน่วยงาน","รายการวัสดุ","ประเภท","หน่วยนับ","จำนวนจ่ายจริง","สัดส่วนของยอดจ่ายหน่วยงาน"],...wardRank,[],["ตารางที่ 2 หน่วยงานที่ได้รับจ่ายของแต่ละรายการ เรียงจากมากไปน้อย"],["อันดับ","รายการวัสดุ","ประเภท","หน่วยงาน","หน่วยนับ","จำนวนจ่ายจริง","สัดส่วนของยอดจ่ายรายการ"]];
- const wardHeader=4,wardDataStart=5;
- const itemTitleRow=usageData.length;
- usageData.push(...itemRankRows);
+ const usageHeaders=["รูปแบบการจัดอันดับ","อันดับ","หน่วยงาน","รายการวัสดุ","ประเภท","หน่วยนับ","จำนวนจ่ายจริง","สัดส่วนของยอดจ่าย"];
+ const usageRows=[
+  ...wardRank.map(r=>["รายการต่อหน่วยงาน",r[0],r[1],r[2],r[3],r[4],r[5],r[6]]),
+  ...itemRankRows.map(r=>["หน่วยงานต่อรายการ",r[0],r[3],r[1],r[2],r[4],r[5],r[6]])
+ ];
+ const usageData=[["อัตราการใช้และปริมาณจ่ายแยกตามหน่วยงาน"],[period],[],usageHeaders,...usageRows];
+ const usageHeader=3,usageDataStart=4,usageEnd=usageData.length-1;
  const usage=XLSX.utils.aoa_to_sheet(usageData);
- usage["!cols"]=[{wch:10},{wch:25},{wch:38},{wch:25},{wch:14},{wch:17},{wch:25}];
- styleTitle(usage,6,0,1);
- const secondHeader=usageData.findIndex((r,i)=>i>wardDataStart&&r[0]==="อันดับ"&&r[1]==="รายการวัสดุ");
- const secondTitle=secondHeader-1;
- for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:3,c:c});if(usage[a])usage[a].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};}
- for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:secondTitle,c:c});if(!usage[a])cell(usage,secondTitle,c,"",subStyle);else usage[a].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};}
- styleTable(usage,[wardHeader,secondHeader],wardDataStart,usageData.length-1,6,[0,5],[6]);
- usage["!merges"]=(usage["!merges"]||[]).concat([{s:{r:3,c:0},e:{r:3,c:6}},{s:{r:secondTitle,c:0},e:{r:secondTitle,c:6}}]);
- for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:3,c:c}),b=XLSX.utils.encode_cell({r:secondTitle,c:c});if(usage[a])usage[a].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};if(usage[b])usage[b].s={font:{name:"Aptos",sz:11,bold:true,color:{rgb:navy}},fill:{fgColor:{rgb:lightBlue}},alignment:{vertical:"center"}};}
- const wardEnd=wardDataStart+wardRank.length-1;
- for(let r=wardDataStart;r<=wardEnd;r++){for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:r,c:c});if(usage[a])usage[a].s=Object.assign({},usage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-wardDataStart)%2?pale:white}}});}}
- for(let r=secondHeader+1;r<usageData.length;r++){for(let c=0;c<=6;c++){const a=XLSX.utils.encode_cell({r:r,c:c});if(usage[a])usage[a].s=Object.assign({},usage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-secondHeader-1)%2?pale:white}}});}}
- setFilter(usage,wardHeader,wardEnd,6);setFilter(usage,secondHeader,usageData.length-1,6);
+ usage["!cols"]=[{wch:24},{wch:10},{wch:25},{wch:38},{wch:25},{wch:14},{wch:17},{wch:23}];
+ styleTitle(usage,7,0,1);
+ styleTable(usage,[usageHeader],usageDataStart,usageEnd,7,[1,6],[7]);
+ setFilter(usage,usageHeader,usageEnd,7);
+ usage["!rows"]=usage["!rows"]||[];
+ usage["!rows"][usageHeader]={hpt:34};
+ for(let r=usageDataStart;r<=usageEnd;r++){
+  for(let c=0;c<=7;c++){
+   const a=XLSX.utils.encode_cell({r,c});
+   if(usage[a])usage[a].s=Object.assign({},usage[a].s||bodyStyle,{fill:{fgColor:{rgb:(r-usageDataStart)%2?pale:white}}});
+  }
+ }
  XLSX.utils.book_append_sheet(wb,usage,"อัตราการใช้");
  wb.Props={Title:"รายงานการเบิกจ่ายวัสดุปราศจากเชื้อ",Subject:period,Author:"Nursing Informatics System"};
  XLSX.writeFile(wb,"รายงานการเบิกจ่ายวัสดุปราศจากเชื้อ_"+sterileReportData.startDate+"_ถึง_"+sterileReportData.endDate+".xlsx",{cellStyles:true});
