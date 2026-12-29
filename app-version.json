@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.29.06",
-  "updatedAt": "2026-12-29T12:30:00+07:00",
-  "changes": "Exact-date CSSD queues for today, separate overdue/future backlog with correct scheduled date, and close-request action in all three queues"
+  "version": "2026.12.29.07",
+  "updatedAt": "2026-12-29T12:45:00+07:00",
+  "changes": "Clarified close-request confirmation and preserved already-issued lines for ward receipt"
 }
