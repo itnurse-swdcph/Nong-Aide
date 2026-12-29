@@ -819,11 +819,23 @@ async function getSterileReport(body: any) {
     }
     return rows;
   };
-  const [events,cancelledLines] = await Promise.all([
+  const [events,cancelledLines,editLogs] = await Promise.all([
     fetchAll("sterile_issue_events","*","issued_at"),
-    fetchAll("sterile_request_lines","id, request_id, line_no, item_name, main_category, unit, requested_qty, issued_qty, outstanding_qty, cancelled_at, cancelled_by, cancel_reason, sterile_requests!inner(request_no, ward, request_date)","cancelled_at")
+    fetchAll("sterile_request_lines","id, request_id, line_no, item_name, main_category, unit, requested_qty, issued_qty, outstanding_qty, cancelled_at, cancelled_by, cancel_reason, sterile_requests!inner(request_no, ward, request_date)","cancelled_at"),
+    fetchAll("sterile_request_edit_log","id, request_id, line_id, line_no, action, field_name, old_value, new_value, reason, changed_by, created_at","created_at")
   ]);
-  const lineIds=Array.from(new Set([...events.map((x:any)=>x.line_id),...cancelledLines.map((x:any)=>x.id)]));
+  const reductions=new Map<string,any>();
+  for(const log of editLogs){
+    if(log.field_name!=="requested_qty"||log.action!=="change_requested_qty"||!log.line_id)continue;
+    const oldQty=Number(log.old_value),newQty=Number(log.new_value);
+    if(!Number.isFinite(oldQty)||!Number.isFinite(newQty)||oldQty<=newQty)continue;
+    const item=reductions.get(log.line_id)||{qty:0,oldMax:0,latestAt:null,reason:"",actors:[]};
+    item.qty+=oldQty-newQty;item.oldMax=Math.max(item.oldMax,oldQty);
+    if(!item.latestAt||String(log.created_at)>String(item.latestAt)){item.latestAt=log.created_at;item.reason=log.reason||"";}
+    if(log.changed_by&&!item.actors.includes(log.changed_by))item.actors.push(log.changed_by);
+    reductions.set(log.line_id,item);
+  }
+  const lineIds=Array.from(new Set([...events.map((x:any)=>x.line_id),...cancelledLines.map((x:any)=>x.id),...reductions.keys()]));
   const lineMap=new Map<string,any>();
   for(let offset=0;offset<lineIds.length;offset+=200){
     const ids=lineIds.slice(offset,offset+200);
@@ -859,6 +871,26 @@ async function getSterileReport(body: any) {
     row.outstandingQty=Number(cancelled.outstanding_qty)||0;
     row.cancelledQty=Math.max(row.requestedQty-(Number(cancelled.issued_qty)||0)-row.outstandingQty,0);
     row.cancelledAt=cancelled.cancelled_at;row.cancelReason=cancelled.cancel_reason||"";
+  }
+  for(const [lineId,reduction] of reductions){
+    const line=lineMap.get(lineId);
+    if(!line)continue;
+    const header=line.sterile_requests||{};
+    let row=grouped.get(lineId);
+    if(!row){row={
+      requestId:line.request_id,lineId,requestNo:header.request_no||"",lineNo:line.line_no,
+      ward:header.ward||"",requestDate:header.request_date||"",itemName:line.item_name||"",
+      mainCategory:line.main_category||"",unit:line.unit||"",requestedQty:Number(line.requested_qty)||0,
+      issuedQty:0,outstandingQty:Number(line.outstanding_qty)||0,cancelledQty:0,issueDates:[],issuers:[],
+      cancelledAt:line.cancelled_at||reduction.latestAt,cancelReason:line.cancel_reason||reduction.reason||""
+    };grouped.set(lineId,row);}
+    const currentRequested=Number(line.requested_qty)||0,currentIssued=Number(line.issued_qty)||0;
+    row.requestedQty=currentRequested+reduction.qty;
+    row.cancelledQty=Math.max(Math.min(reduction.qty,Math.max(reduction.oldMax-currentIssued,0)),0);
+    row.outstandingQty=Number(line.outstanding_qty)||0;
+    row.cancelledAt=line.cancelled_at||reduction.latestAt;
+    row.cancelReason=line.cancel_reason||reduction.reason||row.cancelReason||"";
+    if(reduction.actors.length)row.issuers=Array.from(new Set([...row.issuers,...reduction.actors]));
   }
   const rows=Array.from(grouped.values()).map((row:any)=>({
     ...row,issueDates:row.issueDates.sort(),
