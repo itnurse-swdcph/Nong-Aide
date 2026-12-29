@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.29.05",
-  "updatedAt": "2026-12-29T12:00:00+07:00",
-  "changes": "Separated today's afternoon due, due-today, and other overdue/future backlog queues; added close-request action to all three queues"
+  "version": "2026.12.29.06",
+  "updatedAt": "2026-12-29T12:30:00+07:00",
+  "changes": "Exact-date CSSD queues for today, separate overdue/future backlog with correct scheduled date, and close-request action in all three queues"
 }
