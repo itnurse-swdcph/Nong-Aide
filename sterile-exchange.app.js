@@ -809,7 +809,7 @@ async function loadAdminWorkspace() {
 
 function renderAdminAll() {
   const queue = adminRequests.filter(r => r.status === 'submitted');
-  const processing = adminRequests.filter(r => ['received', 'processing', 'awaiting_afternoon', 'awaiting_next_day', 'awaiting_scheduled', 'awaiting_ward_response'].includes(r.status)).sort((a,b) => String(a.nextScheduledIssueDate || '9999-99-99').localeCompare(String(b.nextScheduledIssueDate || '9999-99-99')));
+  const processing = adminRequests.filter(r => ['received', 'processing'].includes(r.status)).sort((a,b) => String(a.nextScheduledIssueDate || '9999-99-99').localeCompare(String(b.nextScheduledIssueDate || '9999-99-99')));
   const dueAfternoon = adminRequests.filter(r => Number(r.totalAwaitingAfternoonToday || 0) > 0);
   const dueToday = adminRequests.filter(r => Number(r.totalDueToday || 0) > 0);
   const dueBacklog = adminRequests.filter(r => Number(r.totalAwaitingBacklog || 0) > 0);
@@ -832,7 +832,7 @@ function renderAdminAll() {
   });
 
   document.getElementById('adminQueueBody').innerHTML = queue.length ? queue.map(r => `
-<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDateTime(r.updatedAt || r.requestDate)}</td>
+<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${fmtDate(r.updatedAt || r.requestDate)}</td>
     <td>${escapeHtml(r.shift)}</td><td>${escapeHtml(r.requesterName)}</td><td>${r.totalRequested}</td>
     <td><button class="table-btn primary" onclick="adminReceive('${r.requestId}')"><i class="fas fa-inbox"></i> รับใบเบิก</button>
       <button class="table-btn" style="background:#c44f4f;color:#fff" onclick="adminCancelRequestUI('${r.requestId}','all')"><i class="fas fa-trash"></i> ยกเลิกทั้งใบ</button></td></tr>`
@@ -847,7 +847,7 @@ function renderAdminAll() {
   ).join('') : `<tr class="empty-row"><td colspan="7">ไม่มีงานที่กำลังดำเนินการ</td></tr>`;
 
   const renderDueRows = (rows, countKey, qtyKey, dateKey, emptyText) => rows.length ? rows.map(r => `
-<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${r[countKey] || 0} รายการ</td><td>${r[qtyKey] || 0}</td><td>${dateKey === 'today' ? 'วันนี้' : (r[dateKey] ? 'กำหนด '+fmtDate(r[dateKey]) : fmtDate(r.requestDate))}<div style="font-size:.72rem;color:var(--muted)">เวร${escapeHtml(r.shift || '-')}</div></td><td><button class="table-btn primary" onclick="openAdminWorkModal('${r.requestId}')"><i class="fas fa-clipboard-check"></i> เปิดจัดการ/บันทึกยอดจ่าย</button><button class="table-btn" style="background:#c44f4f;color:#fff" onclick="adminCancelRequestUI('${r.requestId}','pending')"><i class="fas fa-ban"></i> ปิดงาน (ยกเลิกใบเบิก)</button></td></tr>`).join('') : `<tr class="empty-row"><td colspan="6">${emptyText}</td></tr>`;
+<tr><td>${escapeHtml(r.requestNo)}</td><td>${escapeHtml(r.ward)}</td><td>${r[countKey] || 0} รายการ</td><td>${r[qtyKey] || 0}</td><td>${dateKey === 'today' ? fmtDate(localDateISO()) : (r[dateKey] ? fmtDate(r[dateKey]) : fmtDate(r.requestDate))}<div style="font-size:.72rem;color:var(--muted)">เวร${escapeHtml(r.shift || '-')}</div></td><td><button class="table-btn primary" onclick="openAdminWorkModal('${r.requestId}')"><i class="fas fa-clipboard-check"></i> เปิดจัดการ/บันทึกยอดจ่าย</button><button class="table-btn" style="background:#c44f4f;color:#fff" onclick="adminCancelRequestUI('${r.requestId}','pending')"><i class="fas fa-ban"></i> ปิดงาน (ยกเลิกใบเบิก)</button></td></tr>`).join('') : `<tr class="empty-row"><td colspan="6">${emptyText}</td></tr>`;
 
   document.getElementById('adminDueAfternoonBody').innerHTML = renderDueRows(
     dueAfternoon, 'totalAwaitingAfternoonToday', 'totalAwaitingAfternoonTodayQty', 'today',
