@@ -542,6 +542,7 @@ async function adminIssueRequest(body: any) {
 
   const now = new Date().toISOString();
   const today = bangkokDate(0);
+  let unavailableCount = 0;
   for (const l of lines || []) {
     const { data: sourceLine, error: lineErr } = await supabase.from("sterile_request_lines")
       .select("id, requested_qty, counted_qty, issued_qty, line_status, issue_schedule_type, scheduled_issue_date, schedule_note")
@@ -567,6 +568,7 @@ async function adminIssueRequest(body: any) {
       scheduleType = "unavailable";
       scheduledDate = null;
     } else if (outstandingQty > 0 && selectedSchedule === "unavailable") {
+      unavailableCount++;
       lineStatus = issuedQty > 0 ? "issued_waiting_receipt" : "cancelled";
       scheduleType = "unavailable";
       scheduledDate = null;
@@ -649,7 +651,6 @@ async function adminIssueRequest(body: any) {
   if (headerErr) throw headerErr;
 
   const pendingTotal = pendingAfternoon + pendingNextDay + pendingScheduled;
-  const unavailableCount = (lines || []).filter((x: any) => x.issueScheduleType === "unavailable").length;
   await logStatus(requestId, existing.request_no, existing.status, nextStatus, null, issuerName,
     unavailableCount ? "admin_issue_with_unavailable_cancelled" : pendingTotal ? "admin_issue_pending_scheduled" : "admin_issue_request",
     `ค้างจ่าย ${pendingTotal} รายการ • ยกเลิกเพราะไม่มีในคลัง ${unavailableCount} รายการ`);
