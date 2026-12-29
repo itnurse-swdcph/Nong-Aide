@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.29.09",
-  "updatedAt": "2026-12-29T09:30:00+07:00",
-  "changes": "Added live pending-request count badges to all five CSSD admin queue menu tabs"
+  "version": "2026.12.29.10",
+  "updatedAt": "2026-12-29T10:00:00+07:00",
+  "changes": "Restrict prepare/count/pay queue to received and processing statuses; display dates as Thai dates without time or Today label"
 }
