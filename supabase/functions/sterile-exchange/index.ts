@@ -2,7 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const APP_VERSION = "2026.12.29.04";
+const APP_VERSION = "2026.12.29.08";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -87,7 +87,7 @@ function mapRequestLine(row: any) {
 const LINES_PAGE_SIZE = 1000;
 
 async function fetchLineTotalsByRequestId(ward?: string) {
-  const totalsByRequestId = new Map<string, { totalRequested: number; totalCounted: number; totalIssued: number; totalOutstanding: number; totalReadyReceipt: number; totalAwaitingAfternoon: number; totalAwaitingNextDay: number; totalAwaitingScheduled: number; nextScheduledIssueDate: string | null; overdueScheduledCount: number }>();
+  const totalsByRequestId = new Map<string, { totalRequested: number; totalCounted: number; totalIssued: number; totalOutstanding: number; totalReadyReceipt: number; totalAwaitingAfternoon: number; totalAwaitingAfternoonToday: number; totalAwaitingAfternoonTodayQty: number; totalDueToday: number; totalDueTodayQty: number; totalAwaitingBacklog: number; totalAwaitingBacklogQty: number; totalAwaitingNextDay: number; totalAwaitingScheduled: number; totalAwaitingAfternoonQty: number; nextScheduledIssueDate: string | null; nextBacklogIssueDate: string | null; overdueScheduledCount: number }>();
 
   let from = 0;
   for (;;) {
@@ -98,6 +98,7 @@ async function fetchLineTotalsByRequestId(ward?: string) {
           ? "request_id, requested_qty, counted_qty, issued_qty, outstanding_qty, line_status, scheduled_issue_date, sterile_requests!inner(ward)"
           : "request_id, requested_qty, counted_qty, issued_qty, outstanding_qty, line_status, scheduled_issue_date",
       )
+      .order("id", { ascending: true })
       .range(from, from + LINES_PAGE_SIZE - 1);
     
     if (ward) query = query.eq("sterile_requests.ward", ward);
@@ -113,9 +114,16 @@ async function fetchLineTotalsByRequestId(ward?: string) {
         totalOutstanding: 0,
         totalReadyReceipt: 0,
         totalAwaitingAfternoon: 0,
+        totalAwaitingAfternoonToday: 0,
+        totalAwaitingAfternoonTodayQty: 0,
+        totalDueToday: 0,
+        totalDueTodayQty: 0,
+        totalAwaitingBacklog: 0,
+        totalAwaitingBacklogQty: 0,
         totalAwaitingNextDay: 0,
         totalAwaitingScheduled: 0,
         nextScheduledIssueDate: null,
+        nextBacklogIssueDate: null,
         overdueScheduledCount: 0,
         totalDueToday: 0,
         totalAwaitingAfternoonQty: 0,
@@ -126,14 +134,43 @@ async function fetchLineTotalsByRequestId(ward?: string) {
       current.totalIssued += Number(line.issued_qty) || 0;
       current.totalOutstanding += Number(line.outstanding_qty) || 0;
       if (line.line_status === 'issued_waiting_receipt') current.totalReadyReceipt++;
-      if (line.line_status === 'awaiting_afternoon') { current.totalAwaitingAfternoon++; current.totalAwaitingAfternoonQty += Number(line.outstanding_qty) || 0; }
-      if (line.line_status === 'awaiting_next_day') current.totalAwaitingNextDay++;
-      if (line.line_status === 'awaiting_scheduled') current.totalAwaitingScheduled++;
-      if (['awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && line.scheduled_issue_date && String(line.scheduled_issue_date) <= bangkokDate(0)) { current.totalDueToday++; current.totalDueTodayQty += Number(line.outstanding_qty) || 0; }
-      if (['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && line.scheduled_issue_date) {
-        const scheduled = String(line.scheduled_issue_date);
-        if (!current.nextScheduledIssueDate || scheduled < current.nextScheduledIssueDate) current.nextScheduledIssueDate = scheduled;
-        if (scheduled < bangkokDate(0)) current.overdueScheduledCount++;
+      const outstanding = Number(line.outstanding_qty) || 0;
+      const scheduledDate = line.scheduled_issue_date ? String(line.scheduled_issue_date) : '';
+      const today = bangkokDate(0);
+      const waitingToIssue = ['awaiting_afternoon','awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && outstanding > 0;
+      // Partition every outstanding waiting line into exactly one of the three queues.
+      // Afternoon-today: awaiting_afternoon with today's scheduled date.
+      // Due-today: next-day / scheduled lines whose scheduled date is today.
+      // Backlog: every other waiting line (overdue, future-dated, or missing date).
+      if (line.line_status === 'awaiting_afternoon' && waitingToIssue) {
+        current.totalAwaitingAfternoon++;
+        current.totalAwaitingAfternoonQty += outstanding;
+        if (scheduledDate === today) {
+          current.totalAwaitingAfternoonToday++;
+          current.totalAwaitingAfternoonTodayQty += outstanding;
+        }
+      }
+      if (line.line_status === 'awaiting_next_day' && waitingToIssue) current.totalAwaitingNextDay++;
+      if (line.line_status === 'awaiting_scheduled' && waitingToIssue) current.totalAwaitingScheduled++;
+
+      const isAfternoonToday = line.line_status === 'awaiting_afternoon' && scheduledDate === today;
+      const isDueToday = ['awaiting_next_day','awaiting_scheduled'].includes(line.line_status) && scheduledDate === today;
+      if (isDueToday && waitingToIssue) {
+        current.totalDueToday++;
+        current.totalDueTodayQty += outstanding;
+      }
+      if (waitingToIssue && !isAfternoonToday && !isDueToday) {
+        current.totalAwaitingBacklog++;
+        current.totalAwaitingBacklogQty += outstanding;
+        if (scheduledDate && (!current.nextBacklogIssueDate || scheduledDate < current.nextBacklogIssueDate)) {
+          current.nextBacklogIssueDate = scheduledDate;
+        }
+      }
+      if (waitingToIssue && scheduledDate) {
+        if (!current.nextScheduledIssueDate || scheduledDate < current.nextScheduledIssueDate) {
+          current.nextScheduledIssueDate = scheduledDate;
+        }
+        if (scheduledDate < today) current.overdueScheduledCount++;
       }
       totalsByRequestId.set(line.request_id, current);
     }
@@ -150,7 +187,7 @@ async function attachRequestTotals(headers: any[], ward?: string) {
   const totalsByRequestId = await fetchLineTotalsByRequestId(ward);
   return headers.map((h) => ({
     ...h,
-    ...(totalsByRequestId.get(h.requestId) || { totalRequested: 0, totalCounted: 0, totalIssued: 0, totalOutstanding: 0, totalReadyReceipt: 0, totalAwaitingAfternoon: 0, totalAwaitingNextDay: 0, totalAwaitingScheduled: 0, totalDueToday: 0, totalAwaitingAfternoonQty: 0, totalDueTodayQty: 0, nextScheduledIssueDate: null, overdueScheduledCount: 0 }),
+    ...(totalsByRequestId.get(h.requestId) || { totalRequested: 0, totalCounted: 0, totalIssued: 0, totalOutstanding: 0, totalReadyReceipt: 0, totalAwaitingAfternoon: 0, totalAwaitingAfternoonToday: 0, totalAwaitingAfternoonTodayQty: 0, totalAwaitingBacklog: 0, totalAwaitingBacklogQty: 0, totalAwaitingNextDay: 0, totalAwaitingScheduled: 0, totalDueToday: 0, totalDueTodayQty: 0, totalAwaitingAfternoonQty: 0, nextScheduledIssueDate: null, nextBacklogIssueDate: null, overdueScheduledCount: 0 }),
   }));
 }
 
@@ -294,11 +331,22 @@ async function getWardRequests(ward: string) {
 }
 
 async function getAdminRequests(status?: string) {
-  let query = supabase.from("sterile_requests").select("*").order("last_updated_at", { ascending: false });
-  if (status) query = query.eq("status", status);
-  const { data, error } = await query;
-  if (error) throw error;
-  return attachRequestTotals((data || []).map(mapRequestHeader));
+  const all: any[] = [];
+  const pageSize = 500;
+  let from = 0;
+  for (;;) {
+    let query = supabase.from("sterile_requests").select("*")
+      .order("last_updated_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (status) query = query.eq("status", status);
+    const { data, error } = await query;
+    if (error) throw error;
+    all.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+    from += pageSize;
+  }
+  return attachRequestTotals(all.map(mapRequestHeader));
 }
 
 async function getRequestDetail(requestId: string) {
@@ -714,7 +762,7 @@ async function adminCancelRequest(body: any) {
   }
   const now = new Date().toISOString(), by = actorName || "จ่ายกลาง";
   for (const line of targets) {
-    const { error: updateErr } = await supabase.from("sterile_request_lines").update({ line_status: Number(line.issued_qty) > 0 ? "issued_waiting_receipt" : "cancelled", outstanding_qty: 0, cancel_reason: why, cancelled_at: now, cancelled_by: by }).eq("request_id", requestId).eq("line_no", line.line_no);
+    const { error: updateErr } = await supabase.from("sterile_request_lines").update({ line_status: Number(line.issued_qty) > 0 ? "issued_waiting_receipt" : "cancelled", outstanding_qty: 0, issue_schedule_type: "unavailable", scheduled_issue_date: null, schedule_note: why, cancel_reason: why, cancelled_at: now, cancelled_by: by }).eq("request_id", requestId).eq("line_no", line.line_no);
     if (updateErr) throw updateErr;
   }
   const { data: after, error: afterErr } = await supabase.from("sterile_request_lines").select("line_status").eq("request_id", requestId);
